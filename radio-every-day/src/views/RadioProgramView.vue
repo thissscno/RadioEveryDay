@@ -1,14 +1,14 @@
 <template>
   <main class="radio-program-view" :class="{collapsed}" :style="viewportStyle" :data-phase="phase" :data-segment="currentNode?.id">
     <HeroSection preview-mode :is-playing="isPlaying" :is-buffering="preparing" :current-time-formatted="currentTimeFormatted"
-      :is-collapsed="collapsed" :browsing="compact && !collapsed" :station-name="title" :station-category="category"
+      :is-collapsed="collapsed" :browsing="(panel === 'search' || keyboardRaised) && !collapsed" :station-name="title" :station-category="category"
       :station-style="subtitle" :up-next="upNext" :program-phase="phase" :is-outro="outro"
       @toggle-play="togglePlayback" @skip-intro="skipIntro" />
     <PlayerCard preview-mode :program-phase="phase" :is-outro="outro" :is-playing="isPlaying" :is-buffering="preparing"
       :is-collapsed="collapsed" :station-name="title" :station-category="category" :station-style="subtitle"
-      :compact="compact" :keyboard-raised="keyboardRaised" :progress="progress" :current-time-formatted="currentTimeFormatted" :duration-formatted="durationFormatted"
+      compact :keyboard-raised="keyboardRaised" :progress="progress" :current-time-formatted="currentTimeFormatted" :duration-formatted="durationFormatted"
       :section="panel" @toggle-play="togglePlayback" @prev="previous" @next="next" @skip-intro="skipIntro" @seek="seek"
-      @expand="collapsed = false" @collapse="collapse" @browse-intent="browseCompact = true">
+      @expand="collapsed = false" @collapse="collapse">
       <template #tabs>
         <nav v-show="!keyboardRaised || panel === 'search'" class="program-nav" aria-label="音乐浏览">
           <div class="program-switch">
@@ -30,7 +30,7 @@
       </div>
       <template #composer>
         <ChatComposerBar v-if="panel !== 'search'" :phase="phase" :episode-id="episode?.id" :adjustment="adjustment" :disabled="preparing"
-          @send="sendChat" @focus-change="chatFocused = $event" />
+          @send="sendChat" />
       </template>
     </PlayerCard>
   </main>
@@ -49,11 +49,10 @@ import { useRadioProgram } from '../composables/useRadioProgram.js'
 
 const { episode,currentNode,nextNodes,phase,isPlaying,currentTimeFormatted,durationFormatted,progress,adjustment,
   start,chat,toggle,previous,next,seek,skipIntro,replay,selectTrack } = useRadioProgram()
-const panel = ref('stations'), collapsed = ref(false), browseCompact = ref(false), chatFocused = ref(false)
-const viewportStyle = ref(null), keyboardRaised = ref(false), shortScreen = ref(false)
+const panel = ref('stations'), collapsed = ref(false)
+const viewportStyle = ref(null), keyboardRaised = ref(false)
 const preparing = computed(() => phase.value === 'preparing')
 const activeShow = computed(() => phase.value === 'host' || phase.value === 'song')
-const compact = computed(() => panel.value === 'search' || panel.value === 'episode' || chatFocused.value || browseCompact.value || shortScreen.value)
 const outro = computed(() => currentNode.value?.role === 'outro')
 const title = computed(() => {
   if (phase.value === 'ended') return '本期已结束'
@@ -71,10 +70,10 @@ const upNext = computed(() => (nextNodes.value || []).slice(0,2).map(n => ({
   id:n.id, name:n.title, artist:adjustment.value?.status === 'pending' && adjustment.value?.targetUnitId === n.unitId
     ? '调整中…' : n.subtitle,
 })))
-function changePanel(value) { browseCompact.value = false; panel.value = value }
+function changePanel(value) { panel.value = value }
 function collapse() {
   if (document.activeElement?.matches('input,textarea')) document.activeElement.blur()
-  collapsed.value = true; browseCompact.value = false
+  collapsed.value = true
 }
 function startShow(kind, payload) {
   start(kind,payload); changePanel('episode'); collapsed.value = false
@@ -94,7 +93,6 @@ function togglePlayback() {
 }
 function syncViewport() {
   const vv = window.visualViewport
-  shortScreen.value = window.innerHeight <= 600
   const shrunk = Boolean(vv && Math.abs(vv.scale - 1) < .01 && vv.height < window.innerHeight - 70)
   keyboardRaised.value = shrunk && Boolean(document.activeElement?.matches('input:not([type=range]),textarea'))
   viewportStyle.value = shrunk ? { height: Math.round(vv.height) + 'px', top: Math.round(vv.offsetTop) + 'px' } : null

@@ -73,6 +73,25 @@ def silent(browser):
         page.goto(URL + ("?demo=0" if os.environ.get("RADIO_PAGES_PREVIEW") else "?demo=1"))
         expect(root).to_have_attribute("data-phase", "idle")
 
+    sheet = page.locator(".sheet-content")
+    scroller = page.locator(".station-list-section")
+
+    def sheet_top():
+        return sheet.bounding_box()["y"]
+
+    def same_height(top):
+        # Sample across the former spring transition, not just its first frame.
+        delta = page.evaluate("""top => new Promise(resolve => {
+          const started = performance.now(), sheet = document.querySelector('.sheet-content');
+          let max = 0;
+          function frame(now) {
+            max = Math.max(max, Math.abs(sheet.getBoundingClientRect().top - top));
+            if (now - started >= 350) resolve(max); else requestAnimationFrame(frame);
+          }
+          requestAnimationFrame(frame);
+        })""", top)
+        assert delta <= 1, f"Sheet moved {delta}px on a tab switch or list swipe"
+
     expect(root).to_have_attribute("data-phase", "idle")
     expect(nav.get_by_role("button")).to_have_text(["电台","节目","搜歌"])
     expect(page.locator(".daily-radio-card li")).to_have_count(3)
@@ -81,6 +100,25 @@ def silent(browser):
     assert chat.bounding_box()["y"] + chat.bounding_box()["height"] <= H + 1
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
     shot("DISCOVER")
+    page.emulate_media(reduced_motion="no-preference")
+    fixed_top = sheet_top()
+    assert abs(fixed_top - min(265, round(H * .31))) <= 1
+    nav.get_by_role("button", name="节目", exact=True).tap()
+    same_height(fixed_top)
+    nav.get_by_role("button", name="电台", exact=True).tap()
+    same_height(fixed_top)
+    # Swipe the scrollable content, never the handle. At 320px the content
+    # overflows and must move inside the stationary card.
+    box = scroller.bounding_box()
+    x, y = round(box["x"] + box["width"] * .55), round(box["y"] + box["height"] * .8)
+    cdp = demo.new_cdp_session(page)
+    cdp.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [{"x": x, "y": y}]})
+    for dy in (12, 35, 58, 83, 110):
+        cdp.send("Input.dispatchTouchEvent", {"type": "touchMove", "touchPoints": [{"x": x, "y": y-dy}]})
+    cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+    same_height(fixed_top)
+    assert scroller.evaluate("el => el.scrollHeight <= el.clientHeight + 1 || el.scrollTop > 0")
+    page.emulate_media(reduced_motion="reduce")
     # Exercise the visual-viewport path for overlay keyboards (Playwright
     # emulates touch but does not create the native OS keyboard).
     chat.focus()
@@ -101,6 +139,7 @@ def silent(browser):
     page.get_by_role("button", name="开播今日电台", exact=True).tap()
     expect(root).to_have_attribute("data-phase", "host")
     expect(root).to_have_attribute("data-segment", "unit-1:host")
+    assert abs(sheet_top() - fixed_top) <= 1
     expect(page.locator(".script-label")).to_contain_text("开场白")
     expect(transcript).to_contain_text("晴天")
     expect(tracks).to_have_count(3)

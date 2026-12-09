@@ -1,5 +1,5 @@
 <template>
-  <div ref="cardRef" class="player-card" :class="{ collapsed: isCollapsed, 'browse-focus': compact, 'program-card': Boolean(programPhase), 'program-keyboard': keyboardRaised }" :data-dragging="dragging || undefined">
+  <div ref="cardRef" class="player-card" :class="{ collapsed: isCollapsed, 'browse-focus': raisedSheet, 'program-card': Boolean(programPhase), 'program-keyboard': keyboardRaised }" :data-dragging="dragging || undefined">
     <div ref="sheetRef" class="sheet-content"
       :style="{ '--sheet-expanded-y': anchors.expanded + 'px', '--sheet-mini-height': MINI_HEIGHT + 'px' }">
       <button type="button" class="sheet-grab" :class="isCollapsed ? 'mini-handle' : 'sheet-handle'"
@@ -138,6 +138,9 @@ const playlists = computed(() => props.stations.map((station, index) => ({ stati
 const scrollRef = ref(null)
 let touchStart
 function focusList() {
+  // Programme panels scroll inside a fixed-height sheet. The legacy music
+  // browser still supports compacting its header in response to list scrolling.
+  if (props.programPhase) return
   if ((props.section === 'stations' || props.section === 'episode') && !props.compact && !props.isCollapsed) emit('browse-intent')
 }
 function onListScroll() { if (scrollRef.value?.scrollTop > 16) focusList() }
@@ -151,11 +154,13 @@ function onListTouch(event) {
 watch(() => props.section, () => { if (scrollRef.value) scrollRef.value.scrollTop = 0 })
 const cardRef = ref(null), sheetRef = ref(null), miniRef = ref(null), expandedRef = ref(null)
 const height = ref(window.innerHeight)
+const raisedSheet = computed(() => props.programPhase
+  ? props.keyboardRaised || props.section === 'search'
+  : props.compact)
 const anchors = computed(() => {
   const base = sheetAnchors(height.value)
   if (props.programPhase && props.keyboardRaised) return { ...base, expanded: Math.min(10, base.collapsed) }
-  if (props.programPhase && height.value <= 600) return { ...base, expanded: Math.min(props.compact ? 47 : 68, base.collapsed) }
-  if (!props.compact) return base
+  if (!raisedSheet.value) return base
   // Use a short masthead while typing, especially when the visual viewport shrinks.
   const top = Math.round(Math.min(116, height.value * (height.value < 520 ? .095 : .135)))
   return { ...base, expanded: Math.min(base.collapsed, top) }
@@ -270,7 +275,7 @@ watch(() => props.isCollapsed, collapsed => {
   settle(collapsed, velocity)
 })
 
-watch(() => [props.compact, props.keyboardRaised], () => { if (!pointer) settle(props.isCollapsed) })
+watch(() => anchors.value.expanded, () => { if (!pointer) settle(props.isCollapsed) })
 
 function snapToSize() {
   if (pointer) { suppressPointerClick = true; clearPointer(true) }
