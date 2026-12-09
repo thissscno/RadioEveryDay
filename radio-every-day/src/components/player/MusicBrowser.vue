@@ -1,7 +1,6 @@
 <template>
   <section class="music-browser" aria-label="音乐搜索">
     <form class="search-form" role="search" aria-label="搜歌" @submit.prevent="submit">
-      <SourceSelector v-model="provider" :options="providerNames" />
       <div class="query">
         <label class="query-field">
           <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
@@ -14,6 +13,7 @@
           {{ searching ? '搜索中' : '搜索' }}
         </button>
       </div>
+      <SourceSelector v-model="provider" :options="providerNames" />
     </form>
     <p class="search-status" role="status" aria-atomic="true">{{ hint || demoNote }}</p>
     <ol v-if="results.length" class="search-results" aria-label="搜索结果">
@@ -98,7 +98,7 @@ onUnmounted(() => { job?.abort(); clearTimeout(imeTimer) })
   min-width: 0;
   color: var(--search-ink);
 }
-.search-form { display: grid; gap: 12px; padding: 12px 0 0; }
+.search-form { display: grid; gap: 4px; padding: 16px 0 0; }
 .query { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: stretch; gap: 8px; }
 .query-field {
   display: flex; align-items: center; gap: 8px; min-width: 0; padding: 0 12px;
@@ -130,7 +130,7 @@ onUnmounted(() => { job?.abort(); clearTimeout(imeTimer) })
   outline: 2px solid var(--search-focus); outline-offset: -3px;
 }
 .search-action:focus-visible { outline-color: #b7ffe5; }
-.search-status { margin: 10px 0 7px; font-size: 12px; line-height: 1.5; color: var(--search-muted); }
+.search-status { margin: 10px 0 8px; font-size: 12px; line-height: 1.5; color: var(--search-muted); }
 .search-status:empty { margin: 0; }
 .search-results { list-style: none; margin: 0; padding: 0; }
 .search-results li + li { border-top: 1px solid #ecefec; }

@@ -103,6 +103,20 @@ with sync_playwright() as playwright:
     expect(page.get_by_role("button", name="搜歌")).to_be_visible()
     expect(page.locator(".main-controls .round-btn").nth(1)).to_be_enabled()
     expect(page.get_by_text("在线歌单暂不可用", exact=False)).to_be_visible()
+    navigation = page.get_by_role("navigation", name="音乐浏览")
+    expect(navigation.get_by_role("button")).to_have_text(["电台", "队列", "搜歌", "歌词"])
+    current_tab = navigation.get_by_role("button", name="搜歌")
+    current_tab.tap()
+    expect(current_tab).to_have_attribute("aria-pressed", "true")
+    query = page.get_by_role("searchbox", name="搜索关键词")
+    filters = page.get_by_role("group", name="音乐来源")
+    expect(filters.get_by_role("radio", name="网易云")).to_be_checked()
+    expect(query).to_be_visible()
+    tab_box, query_box, filter_box = [item.bounding_box() for item in [current_tab, query, filters]]
+    assert tab_box["y"] + tab_box["height"] <= query_box["y"]
+    assert query_box["y"] + query_box["height"] <= filter_box["y"]
+    if os.environ.get("RADIO_HIERARCHY_SCREENSHOT"):
+        page.screenshot(path=os.environ["RADIO_HIERARCHY_SCREENSHOT"])
     assert paths and set(paths) == {"/api/music/netease/playlist"}
     normal.close()
     browser.close()

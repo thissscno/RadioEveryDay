@@ -18,8 +18,8 @@
       @collapse="isCollapsed = true" @select-station="chooseStation" @refresh="refreshStations"
     >
       <template #tabs>
-        <nav aria-label="音乐浏览">
-          <button v-for="([id, name]) in sections" :key="id"
+        <nav class="browse-nav" aria-label="音乐浏览">
+          <button v-for="([id, name]) in sections" :key="id" type="button"
             :aria-pressed="section === id" @click="section = id">{{ name }}</button>
         </nav>
       </template>
@@ -202,13 +202,31 @@ onUnmounted(() => { mediaJob?.abort(); lyricJob?.abort() })
 <style scoped>
 .player-view { --motion-main: 560ms; --ease-main: cubic-bezier(.22,1,.36,1);
   height: 100vh; height: 100dvh; max-width: 430px; margin: 0 auto; overflow: hidden; position: relative; background: #090a0e; color: #fff; }
-nav { position: sticky; top: 0; z-index: 1; display: flex; gap: 4px; padding: 10px 0; background: white; }
-nav button, .more { font: inherit; font-size: 14px; border: 0; cursor: pointer; padding: 7px 0; border-radius: 10px; background: #f3f3f3; color: #4b4b4b; }
-nav button { flex: 1; }
-nav button[aria-pressed=true] { background: #17201e; color: white; }
+.browse-nav {
+  position: sticky; top: 0; z-index: 1; display: flex;
+  gap: clamp(6px, 3vw, 14px); background: white;
+  border-bottom: 1px solid #e1e6e3;
+}
+.browse-nav button {
+  position: relative; display: grid; place-items: center; min-width: 48px; min-height: 48px;
+  padding: 3px 6px 5px; border: 0; border-radius: 0; background: transparent;
+  color: #626c67; font: inherit; font-size: 15px; line-height: 1.25; font-weight: 500;
+  cursor: pointer; -webkit-tap-highlight-color: transparent;
+}
+.browse-nav button[aria-pressed=true] { color: #193e32; font-size: 17px; font-weight: 700; }
+.browse-nav button[aria-pressed=true]::after {
+  content: ''; position: absolute; inset-block-end: -1px; inset-inline-start: 50%;
+  width: 24px; height: 3px; transform: translateX(-50%); border-radius: 3px;
+  background: currentColor;
+}
+.browse-nav button:focus-visible { outline: 2px solid #246b52; outline-offset: -4px; }
+@media (hover: hover) { .browse-nav button:hover { color: #193e32; } }
+@media (forced-colors: active) {
+  .browse-nav button[aria-pressed=true]::after { background: Highlight; forced-color-adjust: none; }
+}
 .queue-note { color: #666; font-size: 13px; margin: 10px 0; }
 .queue-item { width: 100%; display: grid; gap: 4px; font: inherit; text-align: left; border: 0; border-bottom: 1px solid #eee; padding: 10px 0; background: transparent; color: #222; cursor: pointer; }
 .queue-item[aria-current=true] { color: #12644e; font-weight: 600; }
 .queue-item small { color: #666; }
-.more { width: 100%; margin: 8px 0; }
+.more { width: 100%; margin: 8px 0; font: inherit; font-size: 14px; border: 0; cursor: pointer; padding: 7px 0; border-radius: 10px; background: #f3f3f3; color: #4b4b4b; }
 </style>
