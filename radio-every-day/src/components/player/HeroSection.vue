@@ -17,7 +17,7 @@
           </div>
         </div>
         <div class="topbar-right">
-          <div v-if="isCollapsed" class="time">{{ currentTimeFormatted }}</div>
+          <div v-if="isCollapsed && (!programPhase || ['song', 'host'].includes(programPhase))" class="time">{{ currentTimeFormatted }}</div>
           <span v-if="previewMode" class="preview-badge" title="模拟播放动效与进度，不输出声音">静音演示</span>
         </div>
       </div>
@@ -37,14 +37,15 @@
           <p v-if="stationStyle" class="center-subtitle">{{ stationStyle }}</p>
           <div class="play-btn-wrapper">
             <span v-if="isPlaying && isCollapsed" class="ripple" aria-hidden="true"></span>
-            <button class="center-play-btn" type="button" @click="$emit('toggle-play')"
-              :title="previewMode ? '模拟播放，不输出声音' : undefined" :aria-label="isPlaying ? '暂停' : '播放'">
+            <button class="center-play-btn" :disabled="programPhase === 'preparing'" type="button" @click="$emit('toggle-play')"
+              :title="previewMode ? '模拟播放，不输出声音' : undefined" :aria-label="programPhase === 'idle' ? '开播今日电台' : programPhase === 'ended' ? '重播本期' : isPlaying ? '暂停' : '播放'">
               <svg v-if="!isPlaying" width="20" height="24" viewBox="0 0 14 16" fill="currentColor">
                 <path d="M2 2.1L12 8L2 13.9V2.1Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>
               </svg>
               <span v-else class="pause-icon"></span>
             </button>
           </div>
+          <button v-if="programPhase === 'host'" type="button" class="hero-skip" @click="$emit('skip-intro')">{{ isOutro ? '结束本期' : '跳过串词' }} ›</button>
         </div>
         <section v-if="nextTracks.length" class="up-next" aria-label="接下来">
           <h2>接下来</h2>
@@ -77,11 +78,19 @@ const props = defineProps({
   upNext: { type: Array, default: () => [] },
   previewMode: Boolean,
   browsing: Boolean,
+  programPhase: String,
+  isOutro: Boolean,
 })
 
-defineEmits(['toggle-play'])
+defineEmits(['toggle-play', 'skip-intro'])
 
 const statusText = computed(() => {
+  if (props.programPhase) {
+    if (props.programPhase === 'idle') return '等待开播'
+    if (props.programPhase === 'preparing') return '正在准备'
+    if (props.programPhase === 'ended') return '本期已结束'
+    return props.isPlaying ? (props.programPhase === 'host' ? '主播播报中' : '歌曲播放中') : '已暂停'
+  }
   if (props.isBuffering) return 'Buffering...'
   return props.isPlaying ? 'Playing' : 'Paused'
 })
@@ -562,4 +571,14 @@ const waveHeights = [
 .hero-section--browse .wave-bg { top: 0; transform: translate3d(0, -54px, 0) scale(.65,.35); opacity: .55; }
 .hero-section--browse .preview-badge { font-size: 10px; }
 @media(max-height: 550px) { .hero-section--browse .hero { padding-top: 8px; } .hero-section--browse .wave-bg { visibility: hidden; } }
+
+.hero-skip { min-height: 44px; margin-top: 6px; padding: 0 14px; border: 1px solid #ffffff40; border-radius: 40px; background: #ffffff0d; color: #fff; font: inherit; font-size: 13px; cursor: pointer; }
+@media(max-height:600px){.up-next li:nth-child(n+2){display:none;}.hero-skip { margin-top: 0; }}
+/* On short phones the sheet leaves only one line of dark chrome. Keep the
+   equalizer in that line, between the station identity and the demo badge. */
+@media(max-height:600px) {
+  .hero-section--preview.hero-section--browse .wave-bg {
+    visibility:visible; top:0; transform:translate3d(8%,-113px,0) scale(.21,.15); opacity:.66;
+  }
+}
 </style>

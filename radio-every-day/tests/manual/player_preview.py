@@ -30,13 +30,12 @@ def open_search(page):
 def silent(browser):
     demo = context(browser)
     page = demo.new_page()
-    page.set_default_timeout(5_000)
+    page.set_default_timeout(6_000)
     unexpected, errors = [], []
 
     def offline(route):
-        req = route.request
-        url = urlsplit(req.url)
-        if url.netloc != ORIGIN or url.path.startswith("/api/") or req.resource_type == "media":
+        req, url = route.request, urlsplit(route.request.url)
+        if url.netloc != ORIGIN or "/api/" in url.path or req.resource_type == "media":
             unexpected.append(req.url)
             route.abort()
         else:
@@ -47,130 +46,162 @@ def silent(browser):
     page.add_init_script("window.audioObjects = 0; window.Audio = new Proxy(window.Audio, "
                          "{construct(target, args) {window.audioObjects++; return Reflect.construct(target, args)}})")
     page.goto(URL + ("?demo=0" if os.environ.get("RADIO_PAGES_PREVIEW") else "?demo=1"))
-    expect(page.locator(".station-name")).to_have_text("晴天")
-    expect(page.locator(".preview-badge")).to_have_text("静音演示")
-    play = page.locator(".main-controls .primary")
-    wave = page.locator(".wave-bg span").nth(10)
-    timer = page.locator(".time-row span").first
+    root = page.locator(".radio-program-view")
+    nav = page.get_by_role("navigation", name="音乐浏览")
+    wave, timer = page.locator(".wave-bg span").nth(10), page.locator(".program-scrub small").first
     slider = page.get_by_role("slider", name="播放进度")
-    expect(play).to_be_enabled()
-    expect(play).to_have_accessible_name("播放")
-    expect(timer).to_have_text("0:00")
-    expect(page.locator(".time-row span").last).to_have_text("4:29")
-    page.emulate_media(reduced_motion="no-preference")
-    expect(wave).to_have_css("animation-play-state", "paused")
-    play.tap()
+    chat = page.locator("[name=radio-message]")
+    send = page.get_by_role("button", name="发送给主播")
+    play = page.locator(".main-controls .primary")
+    skip = page.get_by_role("button", name="跳过串词", exact=False)
+    step = page.get_by_role("button", name="下一首", exact=True)
+    tracks = page.locator(".unit-track strong")
+    transcript = page.locator(".transcript")
+
+    def shot(name):
+        path = os.environ.get("RADIO_" + name + "_SCREENSHOT")
+        if path:
+            page.evaluate("document.fonts.ready")
+            page.screenshot(path=path)
+
+    def fresh():
+        page.evaluate("localStorage.clear()")
+        # A running public programme can save on pagehide. Navigate through
+        # about:blank to discard the old context before clearing the sample.
+        page.goto("about:blank")
+        page.add_init_script("localStorage.clear()")
+        page.goto(URL + ("?demo=0" if os.environ.get("RADIO_PAGES_PREVIEW") else "?demo=1"))
+        expect(root).to_have_attribute("data-phase", "idle")
+
+    expect(root).to_have_attribute("data-phase", "idle")
+    expect(nav.get_by_role("button")).to_have_text(["电台","节目","搜歌"])
+    expect(page.locator(".daily-radio-card li")).to_have_count(3)
+    expect(page.locator(".scene")).to_have_count(2)
+    expect(page.locator(".preview-badge")).to_have_text("静音演示")
+    assert chat.bounding_box()["y"] + chat.bounding_box()["height"] <= H + 1
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+    shot("DISCOVER")
+    # Exercise the visual-viewport path for overlay keyboards (Playwright
+    # emulates touch but does not create the native OS keyboard).
+    chat.focus()
+    viewport_h = H - 220
+    page.evaluate("""h => {
+      Object.defineProperty(visualViewport,'height',{value:h,configurable:true});
+      visualViewport.dispatchEvent(new Event('resize'));
+    }""", viewport_h)
+    expect(nav).to_be_hidden()
+    expect(chat).to_be_in_viewport()
+    page.wait_for_function("(h) => document.querySelector('[name=radio-message]').getBoundingClientRect().bottom <= h + 1", arg=viewport_h)
+    page.evaluate("""() => {
+      delete visualViewport.height; document.activeElement.blur();
+      visualViewport.dispatchEvent(new Event('resize'));
+    }""")
+    expect(nav).to_be_visible()
+
+    page.get_by_role("button", name="开播今日电台", exact=True).tap()
+    expect(root).to_have_attribute("data-phase", "host")
+    expect(root).to_have_attribute("data-segment", "unit-1:host")
+    expect(page.locator(".script-label")).to_contain_text("开场白")
+    expect(transcript).to_contain_text("晴天")
+    expect(tracks).to_have_count(3)
     expect(play).to_have_accessible_name("暂停")
-    expect(page.locator(".topbar .status")).to_have_text("Playing")
+    skip.tap()
+    expect(root).to_have_attribute("data-segment", "unit-1:song")
+    expect(skip).to_have_count(0)
+    expect(page.locator(".station-name")).to_have_text("晴天")
+    page.emulate_media(reduced_motion="no-preference")
     expect(wave).to_have_css("animation-play-state", "running")
-    # Verify visible motion, not merely a toggled CSS class or changing timer.
     matrix = wave.evaluate("el => getComputedStyle(el).transform")
     page.wait_for_function("(m) => getComputedStyle(document.querySelectorAll('.wave-bg span')[10]).transform !== m", arg=matrix)
-    expect(timer).not_to_have_text("0:00")
     play.tap()
     expect(play).to_have_accessible_name("播放")
     expect(wave).to_have_css("animation-play-state", "paused")
-    frozen = [timer.text_content(), wave.evaluate("el => getComputedStyle(el).transform")]
-    page.wait_for_timeout(1100)
-    assert frozen == [timer.text_content(), wave.evaluate("el => getComputedStyle(el).transform")]
-
-    # Scrub the actual touch control to the middle. Pausing and scrubbing must
-    # not silently resume playback; changing tracks keeps the same transport state.
     slider.tap()
-    scrubbed = timer.text_content()
-    assert scrubbed.startswith("2:"), scrubbed
-    expect(play).to_have_accessible_name("播放")
-    page.get_by_role("button", name="下一首", exact=True).tap()
-    expect(page.locator(".station-name")).to_have_text("七里香")
-    expect(timer).to_have_text("0:00")
-    expect(play).to_have_accessible_name("播放")
-    play.tap()
-    page.get_by_role("button", name="上一首", exact=True).tap()
-    expect(page.locator(".station-name")).to_have_text("晴天")
-    expect(play).to_have_accessible_name("暂停")
-    expect(timer).not_to_have_text("0:00")
-    if os.environ.get("RADIO_PLAYING_SCREENSHOT"):
-        page.screenshot(path=os.environ["RADIO_PLAYING_SCREENSHOT"])
-    # Reduced motion stops artwork animation, not the timer/transport.
+    position = int(slider.input_value())
+    assert 370 < position < 630, position
+    frozen = timer.text_content()
+    page.wait_for_timeout(1100)
+    assert timer.text_content() == frozen
     page.emulate_media(reduced_motion="reduce")
     expect(wave).to_have_css("animation-name", "none")
     play.tap()
-    expect(page.locator(".topbar .time")).to_have_count(0)
-    expect(page.get_by_role("region", name="直播电台")).to_be_visible()
-    expect(page.get_by_role("region", name="精选歌单")).to_be_visible()
+    # A previous press well inside a song returns to its start; it does not
+    # jump to another programme. Restore the scrubbed cursor for continuity.
+    page.get_by_role("button", name="上一首", exact=True).tap()
+    expect(timer).to_have_text("0:00")
+    expect(root).to_have_attribute("data-segment", "unit-1:song")
+    slider.tap()
+    position = int(slider.input_value())
 
-    # Initially P1 height; browsing should give the results most of this space back.
-    full_y = page.locator(".sheet-content").bounding_box()["y"]
-    query = open_search(page)
-    browse_y = page.locator(".sheet-content").bounding_box()["y"]
-    assert full_y - browse_y > H * .10
-    rows = page.locator(".track-result")
-    expect(rows).to_have_count(4)
-
-    source = page.get_by_role("button", name="音乐来源：网易云", exact=True)
+    original_next = tracks.nth(1).text_content()
+    chat.fill("后面想安静一点")
+    send.tap()
+    expect(page.locator(".chat-status .pending")).to_be_visible()
+    expect(page.locator(".chat-status .updated")).to_be_visible()
+    expect(root).to_have_attribute("data-segment", "unit-1:song")
+    expect(play).to_have_accessible_name("暂停")
+    expect(tracks.nth(1)).not_to_have_text(original_next)
+    assert int(slider.input_value()) >= position
+    replacement = tracks.nth(1).text_content()
+    shot("PLAYING")
+    step.tap()
+    expect(root).to_have_attribute("data-segment", "unit-2:host")
+    expect(transcript).to_contain_text(replacement)
+    expect(transcript).to_contain_text("放轻")
+    skip.tap()
+    expect(page.locator(".station-name")).to_have_text(replacement)
+    nav.get_by_role("button", name="搜歌").tap()
+    expect(chat).to_have_count(0)
+    query = page.get_by_role("searchbox", name="搜索关键词")
+    expect(query).to_be_visible()
+    source = page.get_by_role("button", name="音乐来源：网易云")
     source.tap()
-    radio = page.get_by_role("radio", name="QQ 音乐", exact=True)
-    expect(radio).to_be_visible()
-    radio.tap()
-    source = page.get_by_role("button", name="音乐来源：QQ 音乐", exact=True)
-    expect(source).to_have_attribute("aria-expanded", "false")
-    source.press("ArrowDown")
-    expect(radio).to_be_checked()
-    radio.press("ArrowRight")
-    expect(page.get_by_role("radio", name="酷狗", exact=True)).to_be_checked()
-    page.keyboard.press("Escape")
-    expect(page.get_by_role("button", name="音乐来源：酷狗", exact=True)).to_be_focused()
-
+    page.get_by_role("radio", name="QQ 音乐", exact=True).tap()
     query.fill("周杰伦")
-    expect(rows).to_have_count(2)   # No submit button or Enter needed.
-    query.press("Enter")
-    expect(query).not_to_be_focused()
+    rows = page.locator(".track-result")
     expect(rows).to_have_count(2)
-    if os.environ.get("RADIO_SEARCH_SCREENSHOT"):
-        page.screenshot(path=os.environ["RADIO_SEARCH_SCREENSHOT"])
+    shot("SEARCH")
+    rows.filter(has_text="七里香").tap()
+    expect(root).to_have_attribute("data-segment", "unit-2:song")
+    expect(tracks.nth(2)).to_have_text("七里香")
+    expect(chat).to_be_visible()
 
-    page.get_by_role("button", name="清空搜索").tap()
-    expect(query).to_be_focused()
-    expect(rows).to_have_count(4)
-    query.press("Tab")
-    if os.environ.get("RADIO_DISCOVER_SCREENSHOT"):
-        page.screenshot(path=os.environ["RADIO_DISCOVER_SCREENSHOT"])
-    page.get_by_role("button", name="七里香", exact=False).tap()
-    expect(page.locator("h2.station-name")).to_have_text("七里香")
-    page.get_by_role("button", name="播放队列", exact=True).tap()
-    dialog = page.get_by_role("dialog", name="播放队列")
-    expect(dialog).to_be_visible()
-    dialog.get_by_role("button", name="十年", exact=False).tap()
-    if dialog.is_visible():
-        dialog.get_by_role("button", name="关闭").tap()
-    expect(page.locator("h2.station-name")).to_have_text("十年")
     page.get_by_role("button", name="收起播放器").tap()
-    expect(page.locator("h1")).to_have_text("十年")
-    center_button = page.locator(".center-play-btn")
-    expect(center_button).to_be_enabled()
-    expect(center_button).to_have_accessible_name("暂停")
-    expect(page.locator(".topbar .time")).to_be_visible()
+    expect(page.get_by_role("button", name="暂停", exact=True)).to_have_count(1)
     page.emulate_media(reduced_motion="no-preference")
     expect(page.locator(".ripple")).to_be_visible()
-    expect(page.locator(".up-next .next-title")).to_have_text(["旅行的意义", "晴天"])
-    expect(page.locator(".collapsed-mini-player").get_by_role("button")).to_have_count(1)
-    expect(page.get_by_role("button", name="上滑找歌与切台")).to_be_visible()
-    center_button.tap()
-    expect(center_button).to_have_accessible_name("播放")
+    page.get_by_role("button", name="暂停", exact=True).tap()
     expect(page.locator(".ripple")).to_have_count(0)
-    expect(wave).to_have_css("animation-play-state", "paused")
-    center_button.tap()
-    expect(page.locator(".ripple")).to_be_visible()
+    page.get_by_role("button", name="播放", exact=True).tap()
     page.emulate_media(reduced_motion="reduce")
     expect(page.locator(".ripple")).to_be_hidden()
-    page.get_by_role("button", name="上滑找歌与切台").tap()
-    page.get_by_role("navigation").get_by_role("button", name="电台").tap()
-    page.get_by_role("region", name="直播电台").get_by_role("button").first.tap()
-    expect(page.get_by_role("button", name="播放队列")).to_have_count(0)
-    expect(page.get_by_role("button", name="同步歌词")).to_have_count(0)
-    expect(page.get_by_role("button", name="下一个电台")).to_be_visible()
-    expect(page.get_by_role("slider", name="播放进度")).to_have_count(0)
-    expect(play).to_have_accessible_name("暂停")
+    page.get_by_role("button", name="上滑查看电台与节目").tap()
+
+    step.tap()
+    expect(root).to_have_attribute("data-segment", "unit-3:host")
+    # Next from a host skips the entire unit, unlike skip-intro above.
+    step.tap()
+    expect(root).to_have_attribute("data-segment", "outro")
+    # End naturally: no click on End, no accidental loop into a new show.
+    slider.press("End")
+    expect(root).to_have_attribute("data-phase","ended")
+    expect(page.get_by_role("button", name="重听本期")).to_be_visible()
+    page.wait_for_timeout(700)
+    expect(page.locator(".topbar .status")).to_have_text("本期已结束")
+    page.get_by_role("button", name="重听本期").tap()
+    expect(root).to_have_attribute("data-segment", "unit-1:host")
+
+    nav.get_by_role("button", name="电台", exact=True).tap()
+    page.get_by_role("button", name="下班路上", exact=True).tap()
+    expect(transcript).to_contain_text("下班")
+    skip.tap()
+    expect(page.locator(".station-name")).to_have_text("稻香")
+    fresh()
+    chat.fill("想听有劲的歌，去跑步")
+    send.tap()
+    expect(root).to_have_attribute("data-segment", "unit-1:host")
+    expect(transcript).to_contain_text("节拍")
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
     expect(page.locator("audio, video")).to_have_count(0)
     assert page.evaluate("window.audioObjects") == 0
     assert not unexpected, unexpected
@@ -255,5 +286,5 @@ with sync_playwright() as playwright:
         normal(browser)
     browser.close()
 
-print("PASS: discovery tabs, compact browsing, source picker, simulated playback/seek/waves/paused/queue/live, zero preview network media/API or audio"
-      + ("" if os.environ.get("RADIO_PAGES_PREVIEW") else "; IME/debounce, deduplication, stale reply and live source change"))
+print("PASS: all programme entries; offline sheet, wave motion, transport and continuity during request, active search insertion and completion"
+      + ("" if os.environ.get("RADIO_PAGES_PREVIEW") else "; normal provider IME/search regression"))

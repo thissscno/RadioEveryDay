@@ -1,5 +1,5 @@
 <template>
-  <div ref="cardRef" class="player-card" :class="{ collapsed: isCollapsed, 'browse-focus': compact }" :data-dragging="dragging || undefined">
+  <div ref="cardRef" class="player-card" :class="{ collapsed: isCollapsed, 'browse-focus': compact, 'program-card': Boolean(programPhase), 'program-keyboard': keyboardRaised }" :data-dragging="dragging || undefined">
     <div ref="sheetRef" class="sheet-content"
       :style="{ '--sheet-expanded-y': anchors.expanded + 'px', '--sheet-mini-height': MINI_HEIGHT + 'px' }">
       <button type="button" class="sheet-grab" :class="isCollapsed ? 'mini-handle' : 'sheet-handle'"
@@ -8,18 +8,18 @@
         @pointercancel="cancelDrag" @lostpointercapture="cancelDrag" @dragstart.prevent @click.stop="clickHandle"></button>
       <div class="sheet-inner">
         <div ref="miniRef" class="collapsed-mini-player" :inert="!isCollapsed" :aria-hidden="!isCollapsed">
-          <button class="mini-content" type="button" @click="$emit('expand')">上滑找歌与切台
+          <button class="mini-content" type="button" @click="$emit('expand')">{{ programPhase ? '上滑查看电台与节目' : '上滑找歌与切台' }}
             <svg aria-hidden="true" viewBox="0 0 12 12"><path d="m2 8 4-4 4 4"/></svg>
           </button>
         </div>
         <div ref="expandedRef" class="expanded-content" :inert="isCollapsed" :aria-hidden="isCollapsed">
-          <header class="sheet-header" :class="{compact}">
+          <header v-if="programPhase !== 'idle'" class="sheet-header" :class="{compact,'program-scrubbable': compact && programPhase && canStep}">
             <div class="track-copy">
               <span v-if="!compact" class="station-badge">{{ isLiveStream ? 'LIVE · ' : '' }}{{ stationCategory }}</span>
               <h2 class="station-name">{{ stationName }}</h2>
               <p class="station-meta">{{ stationStyle }}</p>
             </div>
-            <div v-if="!isLiveStream" class="track-tools">
+            <div v-if="!isLiveStream && !programPhase" class="track-tools">
               <button type="button" @click="$emit('open-queue')" aria-label="播放队列" title="播放队列">
                 <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 7h14M4 12h10M4 17h7m5-3 4 3-4 3z"/></svg>
               </button>
@@ -27,34 +27,41 @@
                 <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="4"/><path d="M7 10h10M7 14h6"/></svg>
               </button>
             </div>
+            <button v-if="programPhase === 'host'" class="skip-host" type="button" @click="$emit('skip-intro')">{{ isOutro ? '结束本期' : '跳过串词' }} ›</button>
             <div class="main-controls">
-              <button v-if="!compact" type="button" class="round-btn small" @click.stop="$emit('prev')" :aria-label="isLiveStream ? '上一个电台' : '上一首'">
+              <button v-if="(!compact || programPhase) && canStep" type="button" class="round-btn small" @click.stop="$emit('prev')" :aria-label="isLiveStream ? '上一个电台' : '上一首'">
                 <svg aria-hidden="true" viewBox="0 0 16 16"><path d="M12 3 5 8l7 5zM4 3v10"/></svg>
               </button>
-              <button type="button" class="round-btn primary" :class="{ 'demo-playing': previewMode && isPlaying }" @click.stop="$emit('toggle-play')"
-                :title="previewMode ? '模拟播放，不输出声音' : undefined" :aria-label="isPlaying ? '暂停' : '播放'">
+              <button type="button" :disabled="programPhase === 'preparing'" class="round-btn primary" :class="{ 'demo-playing': previewMode && isPlaying }" @click.stop="$emit('toggle-play')"
+                :title="previewMode ? '模拟播放，不输出声音' : undefined" :aria-label="programPhase === 'ended' ? '重播本期' : isPlaying ? '暂停' : '播放'">
                 <span v-if="isBuffering" class="spinner"></span>
                 <svg v-else-if="!isPlaying" aria-hidden="true" viewBox="0 0 16 16"><path d="M4 2.5 13 8l-9 5.5z"/></svg>
                 <span v-else class="pause-icon"></span>
               </button>
-              <button type="button" class="round-btn small" @click.stop="$emit('next')" :aria-label="isLiveStream ? '下一个电台' : '下一首'">
+              <button v-if="canStep" type="button" :disabled="Boolean(programPhase && isOutro)" class="round-btn small" @click.stop="$emit('next')" :aria-label="isLiveStream ? '下一个电台' : '下一首'">
                 <svg aria-hidden="true" viewBox="0 0 16 16"><path d="m4 3 7 5-7 5zM12 3v10"/></svg>
               </button>
             </div>
-            <div class="progress-section" v-if="!compact && !isLiveStream">
+            <div class="progress-section" v-if="!compact && !isLiveStream && canStep">
               <label class="progress-label">
                 <span class="sr-only">播放进度</span>
                 <input type="range" min="0" max="1000" :aria-valuetext="currentTimeFormatted + ' / ' + durationFormatted" :value="Math.round(progress * 1000)" :style="{'--progress': (progress * 100) + '%'}" @input="$emit('seek', Number($event.target.value) / 1000)" />
               </label>
               <div class="time-row"><span>{{ currentTimeFormatted }}</span><span>{{ durationFormatted }}</span></div>
             </div>
-            <div v-if="compact && !isLiveStream" class="compact-progress" aria-hidden="true"><i :style="{ transform: 'scaleX(' + progress + ')' }"></i></div>
+            <label v-if="compact && programPhase && canStep" class="progress-label program-scrub">
+              <small>{{ currentTimeFormatted }}</small>
+              <input type="range" min="0" max="1000" aria-label="播放进度" :aria-valuetext="currentTimeFormatted + ' / ' + durationFormatted"
+                :value="Math.round(progress * 1000)" :style="{'--progress': (progress * 100) + '%'}" @input="$emit('seek', Number($event.target.value) / 1000)" />
+              <small>{{ durationFormatted }}</small>
+            </label>
+            <div v-else-if="compact && !isLiveStream && canStep" class="compact-progress" aria-hidden="true"><i :style="{ transform: 'scaleX(' + progress + ')' }"></i></div>
           </header>
           <p v-if="playbackError" class="playback-error" role="status">{{ playbackError }}</p>
           <slot name="tabs"/>
           <div ref="scrollRef" class="station-list-section" @scroll.passive="onListScroll"
             @wheel.passive="onListWheel" @touchstart.passive="noteTouch" @touchmove.passive="onListTouch">
-            <template v-if="section === 'stations'">
+            <template v-if="!programPhase && section === 'stations'">
               <section v-if="liveStations.length" aria-label="直播电台">
                 <header class="list-header"><h3>直播电台</h3><span>{{ liveStations.length }} 个频道</span></header>
                 <div class="live-list">
@@ -87,6 +94,7 @@
             </template>
             <slot/>
           </div>
+          <slot name="composer"/>
         </div>
       </div>
     </div>
@@ -103,6 +111,9 @@ const props = defineProps({
   notice: String,
   playbackError: String,
   previewMode: Boolean,
+  programPhase: String,
+  isOutro: Boolean,
+  keyboardRaised: Boolean,
   stationName: { type: String, default: '' },
   stationCategory: { type: String, default: '' },
   stationStyle: { type: String, default: '' },
@@ -119,14 +130,15 @@ const props = defineProps({
   isLoading: { type: Boolean, default: false },
 })
 
-const emit = defineEmits(['toggle-play', 'seek', 'prev', 'next', 'expand', 'collapse', 'select-station', 'refresh', 'open-queue', 'open-lyrics', 'browse-intent'])
+const emit = defineEmits(['toggle-play', 'seek', 'prev', 'next', 'expand', 'collapse', 'select-station', 'refresh', 'open-queue', 'open-lyrics', 'browse-intent', 'skip-intro'])
 
+const canStep = computed(() => !props.programPhase || ['host','song'].includes(props.programPhase))
 const liveStations = computed(() => props.stations.map((station, index) => ({ station, index })).filter(({station}) => !station.tracks))
 const playlists = computed(() => props.stations.map((station, index) => ({ station, index })).filter(({station}) => station.tracks))
 const scrollRef = ref(null)
 let touchStart
 function focusList() {
-  if (props.section === 'stations' && !props.compact && !props.isCollapsed) emit('browse-intent')
+  if ((props.section === 'stations' || props.section === 'episode') && !props.compact && !props.isCollapsed) emit('browse-intent')
 }
 function onListScroll() { if (scrollRef.value?.scrollTop > 16) focusList() }
 function onListWheel(event) { if (event.deltaY > 18 && event.deltaY > Math.abs(event.deltaX)) focusList() }
@@ -141,6 +153,8 @@ const cardRef = ref(null), sheetRef = ref(null), miniRef = ref(null), expandedRe
 const height = ref(window.innerHeight)
 const anchors = computed(() => {
   const base = sheetAnchors(height.value)
+  if (props.programPhase && props.keyboardRaised) return { ...base, expanded: Math.min(10, base.collapsed) }
+  if (props.programPhase && height.value <= 600) return { ...base, expanded: Math.min(props.compact ? 47 : 68, base.collapsed) }
   if (!props.compact) return base
   // Use a short masthead while typing, especially when the visual viewport shrinks.
   const top = Math.round(Math.min(116, height.value * (height.value < 520 ? .095 : .135)))
@@ -256,7 +270,7 @@ watch(() => props.isCollapsed, collapsed => {
   settle(collapsed, velocity)
 })
 
-watch(() => props.compact, () => { if (!pointer) settle(props.isCollapsed) })
+watch(() => [props.compact, props.keyboardRaised], () => { if (!pointer) settle(props.isCollapsed) })
 
 function snapToSize() {
   if (pointer) { suppressPointerClick = true; clearPointer(true) }
@@ -389,4 +403,17 @@ button:focus-visible, input:focus-visible { outline: 2px solid #353535; outline-
 .chevron { margin-left: auto; color: #777; font-size: 19px; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 @media(prefers-reduced-motion: reduce) { .spinner { animation: none; } .sheet-header .demo-playing::after { display: none; } }
+
+.skip-host { display: block; margin: 7px 0 0; border: 0; border-radius: 9px; padding: 0 10px; min-height: 44px; color: #494949; background: #f5f5f5; font-size: 12px; font-weight: 570; }
+.compact .skip-host { margin: 0 4px; background: transparent; white-space: nowrap; flex-shrink: 0; }
+.main-controls button:disabled { opacity: .45; cursor: default; }
+.program-card .station-list-section { padding-bottom: 8px; }
+.program-keyboard .sheet-content { --grab-height: 20px; }
+.sheet-header.program-scrubbable { padding-bottom: 26px; min-height: 70px; }
+.program-scrub { position: absolute; inset: auto 0 0; height: 26px; gap: 8px; }
+.program-scrub small { font-size: 10px; font-variant-numeric: tabular-nums; color: #666; }
+.program-scrub input { height: 26px; min-width: 0; }
+.program-scrubbable:has(.skip-host) { padding-bottom: 40px; min-height: 84px; }
+.program-scrubbable .skip-host { position: absolute; right: 0; bottom: 0; margin: 0; min-height: 40px; padding-inline: 4px; }
+.program-scrubbable:has(.skip-host) .program-scrub { right: 76px; bottom: 7px; }
 </style>
