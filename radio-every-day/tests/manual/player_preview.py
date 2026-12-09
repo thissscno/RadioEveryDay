@@ -1,32 +1,43 @@
-"""Offline preview smoke test. Requires Python Playwright and local Vite."""
+"""Discovery/intent and silent preview regression. Requires Playwright and local Vite."""
 import os
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 from playwright.sync_api import expect, sync_playwright
 
 URL = os.environ.get("RADIO_TEST_URL", "http://127.0.0.1:5173/RadioEveryDay/")
 ORIGIN = urlsplit(URL).netloc
+W, H = int(os.environ.get("RADIO_TEST_WIDTH", 390)), int(os.environ.get("RADIO_TEST_HEIGHT", 844))
 
 
 def context(browser):
-    return browser.new_context(viewport={"width": int(os.environ.get("RADIO_TEST_WIDTH", 390)),
-                                         "height": int(os.environ.get("RADIO_TEST_HEIGHT", 844))}, is_mobile=True,
+    return browser.new_context(viewport={"width": W, "height": H}, is_mobile=True,
                                has_touch=True, reduced_motion="reduce")
 
 
-with sync_playwright() as playwright:
-    browser = playwright.chromium.launch(executable_path=os.environ.get("CHROMIUM_BIN"),
-                                         args=["--no-sandbox"])
+def open_search(page):
+    nav = page.get_by_role("navigation", name="音乐浏览")
+    expect(nav.get_by_role("button")).to_have_text(["电台", "搜歌"])
+    nav.get_by_role("button", name="搜歌").tap()
+    expect(page.locator(".sheet-header.compact")).to_be_visible()
+    query = page.get_by_role("searchbox", name="搜索关键词")
+    expect(query).to_be_visible()
+    assert page.locator(".query").bounding_box()["height"] <= 56
+    assert page.locator(".sheet-content").bounding_box()["y"] < H * .17
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+    return query
+
+
+def silent(browser):
     demo = context(browser)
     page = demo.new_page()
-    unexpected = []
-    errors = []
+    page.set_default_timeout(5_000)
+    unexpected, errors = [], []
 
     def offline(route):
-        request = route.request
-        parsed = urlsplit(request.url)
-        if parsed.netloc != ORIGIN or parsed.path.startswith("/api/") or request.resource_type == "media":
-            unexpected.append(request.url)
+        req = route.request
+        url = urlsplit(req.url)
+        if url.netloc != ORIGIN or url.path.startswith("/api/") or req.resource_type == "media":
+            unexpected.append(req.url)
             route.abort()
         else:
             route.continue_()
@@ -35,97 +46,154 @@ with sync_playwright() as playwright:
     page.on("pageerror", lambda error: errors.append(str(error)))
     page.add_init_script("window.audioObjects = 0; window.Audio = new Proxy(window.Audio, "
                          "{construct(target, args) {window.audioObjects++; return Reflect.construct(target, args)}})")
-    page.goto(URL + "?demo=1")
-    expect(page.locator("h1")).to_have_text("晴天")
-    expect(page.locator(".center-subtitle")).to_have_text("周杰伦 · 叶惠美")
+    page.goto(URL + ("?demo=0" if os.environ.get("RADIO_PAGES_PREVIEW") else "?demo=1"))
+    expect(page.locator(".station-name")).to_have_text("晴天")
     expect(page.locator(".preview-badge")).to_have_text("静音演示")
-    expect(page.locator(".up-next .next-title")).to_have_text(["七里香", "十年"])
-    expect(page.locator(".center-play-btn")).to_be_disabled()
-    expect(page.locator(".mini-play-btn")).to_be_disabled()
-    # Dispatch raw events as well as checking the disabled UI: the demo handler
-    # must stay silent even if something calls it directly.
-    for selector in [".mini-play-btn", ".center-play-btn"]:
-        page.locator(selector).dispatch_event("click")
-    page.locator(".mini-controls").get_by_role("button", name="next").tap()
-    expect(page.locator("h1")).to_have_text("七里香")
-    expect(page.locator(".center-subtitle")).to_have_text("周杰伦 · 七里香")
-    expect(page.locator(".up-next .next-title")).to_have_text(["十年", "旅行的意义"])
-    page.locator(".mini-controls").get_by_role("button", name="previous").tap()
-    expect(page.locator("h1")).to_have_text("晴天")
-    page.get_by_role("button", name="展开播放器").tap()
-    expect(page.locator(".main-controls .round-btn").nth(1)).to_be_disabled()
-    page.get_by_role("button", name="搜歌").tap()
-    for name in ["网易云", "QQ 音乐", "酷狗"]:
-        expect(page.get_by_role("radio", name=name, exact=True)).to_be_visible()
-    expect(page.locator("select")).to_have_count(0)
-    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
-    thumb = page.locator(".source-thumb")
-    expect(thumb).to_have_count(1)
-    assert thumb.evaluate("(el) => getComputedStyle(el).transitionDuration") == "0s"
-    first_position = thumb.bounding_box()["x"]
-    page.get_by_role("radio", name="QQ 音乐", exact=True).tap()
-    expect(page.get_by_role("radio", name="QQ 音乐", exact=True)).to_be_checked()
-    middle_position = thumb.bounding_box()["x"]
-    assert middle_position > first_position + 30
-    page.get_by_role("radio", name="QQ 音乐", exact=True).press("ArrowRight")
+    expect(page.locator(".main-controls .primary")).to_be_disabled()
+    expect(page.locator(".topbar .time")).to_have_count(0)
+    expect(page.get_by_role("region", name="直播电台")).to_be_visible()
+    expect(page.get_by_role("region", name="精选歌单")).to_be_visible()
+
+    # Initially P1 height; browsing should give the results most of this space back.
+    full_y = page.locator(".sheet-content").bounding_box()["y"]
+    query = open_search(page)
+    browse_y = page.locator(".sheet-content").bounding_box()["y"]
+    assert full_y - browse_y > H * .10
+    rows = page.locator(".track-result")
+    expect(rows).to_have_count(4)
+
+    source = page.get_by_role("button", name="音乐来源：网易云", exact=True)
+    source.tap()
+    radio = page.get_by_role("radio", name="QQ 音乐", exact=True)
+    expect(radio).to_be_visible()
+    radio.tap()
+    source = page.get_by_role("button", name="音乐来源：QQ 音乐", exact=True)
+    expect(source).to_have_attribute("aria-expanded", "false")
+    source.press("ArrowDown")
+    expect(radio).to_be_checked()
+    radio.press("ArrowRight")
     expect(page.get_by_role("radio", name="酷狗", exact=True)).to_be_checked()
-    assert thumb.bounding_box()["x"] > middle_position + 30
-    query = page.get_by_role("searchbox", name="搜索关键词")
+    page.keyboard.press("Escape")
+    expect(page.get_by_role("button", name="音乐来源：酷狗", exact=True)).to_be_focused()
+
     query.fill("周杰伦")
+    expect(rows).to_have_count(2)   # No submit button or Enter needed.
     query.press("Enter")
-    expect(page.get_by_role("button", name="七里香", exact=False)).to_be_visible()
+    expect(query).not_to_be_focused()
+    expect(rows).to_have_count(2)
     if os.environ.get("RADIO_SEARCH_SCREENSHOT"):
         page.screenshot(path=os.environ["RADIO_SEARCH_SCREENSHOT"])
+
+    page.get_by_role("button", name="清空搜索").tap()
+    expect(query).to_be_focused()
+    expect(rows).to_have_count(4)
+    query.press("Tab")
+    if os.environ.get("RADIO_DISCOVER_SCREENSHOT"):
+        page.screenshot(path=os.environ["RADIO_DISCOVER_SCREENSHOT"])
     page.get_by_role("button", name="七里香", exact=False).tap()
     expect(page.locator("h2.station-name")).to_have_text("七里香")
-    page.get_by_role("button", name="队列").tap()
-    page.get_by_role("button", name="3. 十年", exact=False).tap()
+    page.get_by_role("button", name="播放队列", exact=True).tap()
+    dialog = page.get_by_role("dialog", name="播放队列")
+    expect(dialog).to_be_visible()
+    dialog.get_by_role("button", name="十年", exact=False).tap()
+    if dialog.is_visible():
+        dialog.get_by_role("button", name="关闭").tap()
     expect(page.locator("h2.station-name")).to_have_text("十年")
-    expect(page.locator(".station-meta")).to_have_text("陈奕迅 · 黑.白.灰")
     page.get_by_role("button", name="收起播放器").tap()
     expect(page.locator("h1")).to_have_text("十年")
+    expect(page.locator(".center-play-btn")).to_be_disabled()
     expect(page.locator(".up-next .next-title")).to_have_text(["旅行的意义", "晴天"])
+    expect(page.locator(".collapsed-mini-player").get_by_role("button")).to_have_count(1)
+    expect(page.get_by_role("button", name="上滑找歌与切台")).to_be_visible()
+    page.locator(".center-play-btn").dispatch_event("click")
+    page.get_by_role("button", name="上滑找歌与切台").tap()
+    page.get_by_role("navigation").get_by_role("button", name="电台").tap()
+    page.get_by_role("region", name="直播电台").get_by_role("button").first.tap()
+    expect(page.get_by_role("button", name="播放队列")).to_have_count(0)
+    expect(page.get_by_role("button", name="同步歌词")).to_have_count(0)
+    expect(page.get_by_role("button", name="下一个电台")).to_be_visible()
     assert page.evaluate("window.audioObjects") == 0
     assert not unexpected, unexpected
     assert not errors, errors
     demo.close()
 
-    normal = context(browser)
-    page = normal.new_page()
-    paths = []
 
-    def mock_normal(route):
-        path = urlsplit(route.request.url).path
-        if path.startswith("/api/music/"):
-            paths.append(path)
-            route.fulfill(status=503, json={"code": 503, "message": "Synthetic offline provider"})
-        elif urlsplit(route.request.url).netloc == ORIGIN:
-            route.continue_()
-        else:
-            route.abort()
+def normal(browser):
+    ctx = context(browser)
+    page = ctx.new_page()
+    page.set_default_timeout(5_000)
+    requests, errors = [], []
+    page.on("pageerror", lambda error: errors.append(str(error)))
 
-    page.route("**/*", mock_normal)
+    def mock(route):
+        url = urlsplit(route.request.url)
+        if url.netloc != ORIGIN:
+            return route.abort()
+        if not url.path.startswith("/api/music/"):
+            return route.continue_()
+        if not url.path.endswith("/search"):
+            return route.fulfill(status=503, json={"code": 503, "message": "Synthetic offline provider"})
+        provider, term = url.path.split("/")[-2], parse_qs(url.query)["keyword"][0]
+        requests.append((provider, term))
+        track = {"id": 17, "mid": "qq_sample", "name": f"{provider} · {term}", "artists": "测试歌手"}
+        route.fulfill(json={"code": 200, "data": [track], "list": [track]})
+
+    page.route("**/*", mock)
+    # The stale reply intentionally ignores AbortSignal. Only the newest job may render.
+    page.add_init_script("""(() => {
+        const fetch = window.fetch.bind(window);
+        window.fetch = (url, ...args) => String(url).includes('keyword=old') ?
+          new Promise(resolve => { window.finishOld = () => resolve(new Response(JSON.stringify(
+              {code:200, data:[{id:1, name:'STALE'}]}),{headers:{'content-type':'application/json'}})); }) :
+          fetch(url, ...args);
+    })()""")
     page.goto(URL)
     expect(page.get_by_role("heading", name="Lofi Box", level=2)).to_be_visible()
-    expect(page.get_by_role("button", name="搜歌")).to_be_visible()
-    expect(page.locator(".main-controls .round-btn").nth(1)).to_be_enabled()
     expect(page.get_by_text("在线歌单暂不可用", exact=False)).to_be_visible()
-    navigation = page.get_by_role("navigation", name="音乐浏览")
-    expect(navigation.get_by_role("button")).to_have_text(["电台", "队列", "搜歌", "歌词"])
-    current_tab = navigation.get_by_role("button", name="搜歌")
-    current_tab.tap()
-    expect(current_tab).to_have_attribute("aria-pressed", "true")
-    query = page.get_by_role("searchbox", name="搜索关键词")
-    filters = page.get_by_role("group", name="音乐来源")
-    expect(filters.get_by_role("radio", name="网易云")).to_be_checked()
-    expect(query).to_be_visible()
-    tab_box, query_box, filter_box = [item.bounding_box() for item in [current_tab, query, filters]]
-    assert tab_box["y"] + tab_box["height"] <= query_box["y"]
-    assert query_box["y"] + query_box["height"] <= filter_box["y"]
-    if os.environ.get("RADIO_HIERARCHY_SCREENSHOT"):
-        page.screenshot(path=os.environ["RADIO_HIERARCHY_SCREENSHOT"])
-    assert paths and set(paths) == {"/api/music/netease/playlist"}
-    normal.close()
+    query = open_search(page)
+    rows = page.locator(".track-result")
+    # Live IME must not emit half-composed text or treat a candidate key as submit.
+    query.focus()
+    query.evaluate("""el => {
+      el.dispatchEvent(new CompositionEvent('compositionstart',{bubbles:true}));
+      el.value='zhou'; el.dispatchEvent(new InputEvent('input',{bubbles:true,isComposing:true}));
+      el.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,isComposing:true}));
+    }""")
+    page.wait_for_timeout(480)
+    assert not requests, requests
+    query.evaluate("""el => {
+      el.value='周杰伦';
+      el.dispatchEvent(new CompositionEvent('compositionend',{bubbles:true,data:'周杰伦'}));
+      el.dispatchEvent(new InputEvent('input',{bubbles:true}));
+    }""")
+    expect(rows).to_have_text(["01netease · 周杰伦测试歌手"])
+    query.press("Enter")
+    page.wait_for_timeout(450)
+    assert requests == [("netease", "周杰伦")], requests
+
+    query.fill("old")
+    page.wait_for_function("typeof window.finishOld === 'function'")
+    query.fill("new")
+    query.press("Enter")
+    expect(rows.first).to_contain_text("netease · new")
+    page.evaluate("window.finishOld()")
+    page.wait_for_timeout(450)
+    expect(rows.first).to_contain_text("netease · new")
+    page.get_by_role("button", name="音乐来源：网易云").tap()
+    page.get_by_role("radio", name="QQ 音乐", exact=True).tap()
+    expect(rows.first).to_contain_text("qq · new")
+    assert requests == [("netease", "周杰伦"), ("netease", "new"), ("qq", "new")], requests
+    assert not errors, errors
+    ctx.close()
+
+
+with sync_playwright() as playwright:
+    browser = playwright.chromium.launch(executable_path=os.environ.get("CHROMIUM_BIN"),
+                                         args=["--no-sandbox"])
+    silent(browser)
+    if not os.environ.get("RADIO_PAGES_PREVIEW"):
+        normal(browser)
     browser.close()
 
-print("PASS: demo metadata, touch/keyboard source picker, silent search and zero API/media/external requests; normal player unchanged")
+print("PASS: discovery tabs, compact browsing, source picker, silent search/queue/live, zero preview requests or audio"
+      + ("" if os.environ.get("RADIO_PAGES_PREVIEW") else "; IME/debounce, deduplication, stale reply and live source change"))

@@ -1,153 +1,90 @@
 <template>
-  <div ref="cardRef" class="player-card" :class="{ collapsed: isCollapsed }" :data-dragging="dragging || undefined">
+  <div ref="cardRef" class="player-card" :class="{ collapsed: isCollapsed, 'browse-focus': compact }" :data-dragging="dragging || undefined">
     <div ref="sheetRef" class="sheet-content"
       :style="{ '--sheet-expanded-y': anchors.expanded + 'px', '--sheet-mini-height': MINI_HEIGHT + 'px' }">
-      <button
-        type="button"
-        class="sheet-grab"
-        :class="isCollapsed ? 'mini-handle' : 'sheet-handle'"
-        :data-sheet-handle="isCollapsed ? 'expand' : 'collapse'"
-        :aria-label="isCollapsed ? '展开播放器' : '收起播放器'"
-        :aria-expanded="!isCollapsed"
-        @pointerdown="beginDrag"
-        @pointermove="moveDrag"
-        @pointerup="endDrag"
-        @pointercancel="cancelDrag"
-        @lostpointercapture="cancelDrag"
-        @dragstart.prevent
-        @click.stop="clickHandle"
-      ></button>
+      <button type="button" class="sheet-grab" :class="isCollapsed ? 'mini-handle' : 'sheet-handle'"
+        :data-sheet-handle="isCollapsed ? 'expand' : 'collapse'" :aria-label="isCollapsed ? '展开播放器' : '收起播放器'"
+        :aria-expanded="!isCollapsed" @pointerdown="beginDrag" @pointermove="moveDrag" @pointerup="endDrag"
+        @pointercancel="cancelDrag" @lostpointercapture="cancelDrag" @dragstart.prevent @click.stop="clickHandle"></button>
       <div class="sheet-inner">
-        <!-- collapsed mini-player -->
         <div ref="miniRef" class="collapsed-mini-player" :inert="!isCollapsed">
-          <div class="mini-content" @click.stop="$emit('expand')">
-            <div class="mini-info">
-              <div class="mini-station-name">{{ stationName }}</div>
-              <div class="mini-station-meta">{{ stationStyle }}</div>
-            </div>
-            <div class="mini-wave" :class="{ paused: !isPlaying }" aria-hidden="true">
-              <span
-                v-for="i in 18"
-                :key="i"
-                :style="{
-                  '--i': i,
-                  '--h': miniWaveHeights[i - 1],
-                  '--o': i <= 11 ? 0.95 : 0.2 + (0.15 * (11 / i)),
-                }"
-              ></span>
-            </div>
-            <div class="mini-controls">
-              <button class="mini-btn" @click.stop="$emit('prev')" aria-label="previous">
-                <svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor">
-                  <path d="M10 1L3 6l7 5V1zM2 1v10" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
-                </svg>
-              </button>
-              <button class="mini-play-btn" @click.stop="$emit('toggle-play')" :disabled="previewMode"
-                :aria-label="previewMode ? '预览不播放音频' : isPlaying ? 'pause' : 'play'">
-                <svg v-if="!isPlaying" width="14" height="16" viewBox="0 0 14 16" fill="currentColor">
-                  <path d="M2 2.1L12 8L2 13.9V2.1Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>
-                </svg>
-                <span v-else class="mini-pause-icon"></span>
-              </button>
-              <button class="mini-btn" @click.stop="$emit('next')" aria-label="next">
-                <svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor">
-                  <path d="M2 1l7 5-7 5V1zM10 1v10" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
-                </svg>
-              </button>
-            </div>
-          </div>
+          <button class="mini-content" type="button" @click="$emit('expand')">上滑找歌与切台
+            <svg aria-hidden="true" viewBox="0 0 12 12"><path d="m2 8 4-4 4 4"/></svg>
+          </button>
         </div>
-
-        <!-- expanded content -->
         <div ref="expandedRef" class="expanded-content" :inert="isCollapsed">
-          <div class="sheet-header">
-            <div class="station-badge">{{ stationCategory }}</div>
-            <h2 class="station-name">{{ stationName }}</h2>
-            <div class="station-meta">{{ stationStyle }}</div>
-            <div class="station-scene" v-if="stationScene">{{ stationScene }}</div>
-            <p v-if="playbackError" class="playback-error" role="status">{{ playbackError }}</p>
-
-            <div class="main-controls">
-              <button class="round-btn small" @click.stop="$emit('prev')" aria-label="previous">
-                <svg width="16" height="16" viewBox="0 0 12 12" fill="currentColor">
-                  <path d="M10 1L3 6l7 5V1zM2 1v10" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
-                </svg>
+          <header class="sheet-header" :class="{compact}">
+            <div class="track-copy">
+              <span v-if="!compact" class="station-badge">{{ isLiveStream ? 'LIVE · ' : '' }}{{ stationCategory }}</span>
+              <h2 class="station-name">{{ stationName }}</h2>
+              <p class="station-meta">{{ stationStyle }}</p>
+            </div>
+            <div v-if="!isLiveStream" class="track-tools">
+              <button type="button" @click="$emit('open-queue')" aria-label="播放队列" title="播放队列">
+                <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 7h14M4 12h10M4 17h7m5-3 4 3-4 3z"/></svg>
               </button>
-              <button class="round-btn" @click.stop="$emit('toggle-play')" :disabled="previewMode"
-                :aria-label="previewMode ? '预览不播放音频' : isPlaying ? 'pause' : 'play'">
-                <div v-if="isBuffering" class="spinner"></div>
-                <svg v-else-if="!isPlaying" width="16" height="18" viewBox="0 0 14 16" fill="currentColor">
-                  <path d="M2 2.1L12 8L2 13.9V2.1Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>
-                </svg>
+              <button v-if="!previewMode" type="button" @click="$emit('open-lyrics')" aria-label="同步歌词" title="同步歌词">
+                <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="4"/><path d="M7 10h10M7 14h6"/></svg>
+              </button>
+            </div>
+            <div class="main-controls">
+              <button v-if="!compact" type="button" class="round-btn small" @click.stop="$emit('prev')" :aria-label="isLiveStream ? '上一个电台' : '上一首'">
+                <svg aria-hidden="true" viewBox="0 0 16 16"><path d="M12 3 5 8l7 5zM4 3v10"/></svg>
+              </button>
+              <button type="button" class="round-btn primary" @click.stop="$emit('toggle-play')" :disabled="previewMode"
+                :aria-label="previewMode ? '预览不播放音频' : isPlaying ? '暂停' : '播放'">
+                <span v-if="isBuffering" class="spinner"></span>
+                <svg v-else-if="!isPlaying" aria-hidden="true" viewBox="0 0 16 16"><path d="M4 2.5 13 8l-9 5.5z"/></svg>
                 <span v-else class="pause-icon"></span>
               </button>
-              <button class="round-btn small" @click.stop="$emit('next')" aria-label="next">
-                <svg width="16" height="16" viewBox="0 0 12 12" fill="currentColor">
-                  <path d="M2 1l7 5-7 5V1zM10 1v10" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
-                </svg>
+              <button type="button" class="round-btn small" @click.stop="$emit('next')" :aria-label="isLiveStream ? '下一个电台' : '下一首'">
+                <svg aria-hidden="true" viewBox="0 0 16 16"><path d="m4 3 7 5-7 5zM12 3v10"/></svg>
               </button>
             </div>
-
-            <div class="progress-section" v-if="!isLiveStream && !previewMode">
-              <div class="bar" @click="onBarClick" ref="barRef">
-                <div class="bar-fill" :style="{ width: (progress * 100) + '%' }"></div>
-              </div>
-              <div class="time-row">
-                <span>{{ currentTimeFormatted }}</span>
-                <span>{{ durationFormatted }}</span>
-              </div>
+            <div class="progress-section" v-if="!compact && !isLiveStream && !previewMode">
+              <label class="progress-label">
+                <span class="sr-only">播放进度</span>
+                <input type="range" min="0" max="1000" :value="Math.round(progress * 1000)" :style="{'--progress': (progress * 100) + '%'}" @input="$emit('seek', Number($event.target.value) / 1000)" />
+              </label>
+              <div class="time-row"><span>{{ currentTimeFormatted }}</span><span>{{ durationFormatted }}</span></div>
             </div>
-            <div class="live-indicator" v-else-if="isLiveStream && !previewMode">
-              <span class="live-dot"></span>
-              <span>LIVE</span>
-            </div>
-          </div>
-
-          <div class="station-list-section">
-            <slot name="tabs" />
+          </header>
+          <p v-if="playbackError" class="playback-error" role="status">{{ playbackError }}</p>
+          <slot name="tabs"/>
+          <div ref="scrollRef" class="station-list-section" @scroll.passive="onListScroll"
+            @wheel.passive="onListWheel" @touchstart.passive="noteTouch" @touchmove.passive="onListTouch">
             <template v-if="section === 'stations'">
-            <div class="list-header">
-              <span class="list-title">电台列表</span>
-              <div class="list-actions">
-                <span class="list-count">{{ totalStations }} 个电台</span>
-                <button class="refresh-btn" @click.stop="$emit('refresh')" :disabled="isLoading" aria-label="refresh">
-                  <svg :class="{ spinning: isLoading }" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-                    <path d="M21 2v6h-6"/><path d="M3 12a9 9 0 0 1 15-6.7L21 8"/>
-                    <path d="M3 22v-6h6"/><path d="M21 12a9 9 0 0 1-15 6.7L3 16"/>
-                  </svg>
-                </button>
-              </div>
-            </div>
-            <p v-if="notice || isLoading" class="list-notice" role="status">{{ isLoading ? '正在更新在线歌单…' : notice }}</p>
-            <div class="station-list">
-              <button
-                v-for="(station, index) in stations"
-                :key="station.key"
-                class="station-item"
-                :class="{ active: index === currentIndex }"
-                @click="$emit('select-station', index)"
-              >
-                <img
-                  v-if="station.coverUrl"
-                  :src="station.coverUrl"
-                  alt=""
-                  class="station-item-cover"
-                  loading="lazy"
-                />
-                <div v-else class="station-item-cover-placeholder"></div>
-                <div class="station-item-info">
-                  <div class="station-item-name">{{ station.name }}</div>
-                  <div class="station-item-style">
-                    <span>{{ station.tracks ? '网易云歌单 · ' + station.tracks.length + ' 首' : '直播电台 · ' + station.style }}</span>
-                  </div>
+              <section v-if="liveStations.length" aria-label="直播电台">
+                <header class="list-header"><h3>直播电台</h3><span>{{ liveStations.length }} 个频道</span></header>
+                <div class="live-list">
+                  <button v-for="{station, index} in liveStations" :key="station.key" type="button" class="station-item live-tile"
+                    :aria-current="index === currentIndex ? 'true' : undefined" @click="$emit('select-station',index)">
+                    <span class="on-air"><i aria-hidden="true"></i>LIVE</span>
+                    <strong>{{ station.name }}</strong><small>{{ station.style }}</small>
+                  </button>
                 </div>
-                <div class="station-item-playing" v-if="index === currentIndex && isPlaying">
-                  <span v-for="i in 3" :key="i" class="playing-bar" :style="{ '--i': i }"></span>
+              </section>
+              <section aria-label="精选歌单">
+                <header class="list-header">
+                  <h3>精选歌单</h3>
+                  <span v-if="previewMode">静音预览</span>
+                  <button v-else type="button" class="refresh-btn" @click="$emit('refresh')" :disabled="isLoading"
+                    aria-label="刷新在线歌单">{{ isLoading ? '更新中…' : '刷新' }}<span aria-hidden="true"> ↻</span></button>
+                </header>
+                <p v-if="!previewMode && (notice || isLoading)" class="list-notice" role="status">{{ isLoading ? '正在更新在线歌单…' : notice?.replace('下方内置电台', '直播电台') }}</p>
+                <div class="station-list">
+                  <button v-for="{station, index} in playlists" :key="station.key" type="button"
+                    class="station-item playlist-item" :aria-current="index === currentIndex ? 'true' : undefined"
+                    @click="$emit('select-station',index)">
+                    <img v-if="station.coverUrl && !previewMode" :src="station.coverUrl" alt="" loading="lazy"/>
+                    <span v-else class="disc-art" aria-hidden="true"></span>
+                    <span class="station-item-info"><strong>{{ station.name }}</strong><small>{{ station.category }} · {{ station.tracks.length }} 首</small></span>
+                    <span class="chevron" aria-hidden="true">›</span>
+                  </button>
                 </div>
-              </button>
-            </div>
+              </section>
             </template>
-            <slot />
+            <slot/>
           </div>
         </div>
       </div>
@@ -168,33 +105,46 @@ const props = defineProps({
   stationName: { type: String, default: '' },
   stationCategory: { type: String, default: '' },
   stationStyle: { type: String, default: '' },
-  stationScene: { type: String, default: '' },
+  compact: Boolean,
   isPlaying: Boolean,
   isBuffering: Boolean,
   isLiveStream: Boolean,
   progress: { type: Number, default: 0 },
-  currentTime: { type: Number, default: 0 },
   currentTimeFormatted: { type: String, default: '0:00' },
   durationFormatted: { type: String, default: 'Live' },
   isCollapsed: { type: Boolean, default: false },
   currentIndex: { type: Number, default: 0 },
-  totalStations: { type: Number, default: 0 },
   stations: { type: Array, default: () => [] },
   isLoading: { type: Boolean, default: false },
 })
 
-const emit = defineEmits(['toggle-play', 'seek', 'prev', 'next', 'expand', 'collapse', 'select-station', 'refresh'])
+const emit = defineEmits(['toggle-play', 'seek', 'prev', 'next', 'expand', 'collapse', 'select-station', 'refresh', 'open-queue', 'open-lyrics', 'browse-intent'])
 
-const barRef = ref(null)
-
-const miniWaveHeights = [
-  18, 22, 26, 18, 24, 12, 16, 22, 28, 36,
-  32, 20, 18, 24, 14, 12, 20, 16,
-]
-
+const liveStations = computed(() => props.stations.map((station, index) => ({ station, index })).filter(({station}) => !station.tracks))
+const playlists = computed(() => props.stations.map((station, index) => ({ station, index })).filter(({station}) => station.tracks))
+const scrollRef = ref(null)
+let touchStart
+function focusList() {
+  if (props.section === 'stations' && !props.compact && !props.isCollapsed) emit('browse-intent')
+}
+function onListScroll() { if (scrollRef.value?.scrollTop > 16) focusList() }
+function onListWheel(event) { if (event.deltaY > 18 && event.deltaY > Math.abs(event.deltaX)) focusList() }
+function noteTouch(event) { const p = event.touches[0]; touchStart = [p.clientX, p.clientY] }
+function onListTouch(event) {
+  if (!touchStart || event.touches.length !== 1) return
+  const p = event.touches[0], dy = touchStart[1] - p.clientY
+  if (dy > 30 && dy > Math.abs(p.clientX - touchStart[0])) { focusList(); touchStart = null }
+}
+watch(() => props.section, () => { if (scrollRef.value) scrollRef.value.scrollTop = 0 })
 const cardRef = ref(null), sheetRef = ref(null), miniRef = ref(null), expandedRef = ref(null)
 const height = ref(window.innerHeight)
-const anchors = computed(() => sheetAnchors(height.value))
+const anchors = computed(() => {
+  const base = sheetAnchors(height.value)
+  if (!props.compact) return base
+  // Use a short masthead while typing, especially when the visual viewport shrinks.
+  const top = Math.round(Math.min(116, height.value * (height.value < 520 ? .095 : .135)))
+  return { ...base, expanded: Math.min(base.collapsed, top) }
+})
 const dragging = ref(false)
 const sheetY = motionValue(anchor(props.isCollapsed))
 let pointer, suppressPointerClick = false, pendingRelease, reducedMotion, unpaint, observer
@@ -305,6 +255,8 @@ watch(() => props.isCollapsed, collapsed => {
   settle(collapsed, velocity)
 })
 
+watch(() => props.compact, () => { if (!pointer) settle(props.isCollapsed) })
+
 function snapToSize() {
   if (pointer) { suppressPointerClick = true; clearPointer(true) }
   pendingRelease = null
@@ -337,531 +289,100 @@ onUnmounted(() => {
   reducedMotion?.removeEventListener('change', snapToSize)
 })
 
-function onBarClick(e) {
-  if (!barRef.value) return
-  const rect = barRef.value.getBoundingClientRect()
-  const ratio = (e.clientX - rect.left) / rect.width
-  emit('seek', Math.max(0, Math.min(1, ratio)))
-}
 </script>
-
 <style scoped>
-.player-card {
-  position: absolute;
-  inset: 0;
-  z-index: 10;
-  pointer-events: none;
-}
-
-.sheet-content {
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: 0;
-  height: 100dvh;
-  background: #fff;
-  color: #08090d;
-  border-radius: 48px 48px 0 0;
-  box-shadow: 0 -28px 80px rgba(0, 0, 0, 0.28);
-  overflow: hidden;
-  pointer-events: auto;
-  will-change: transform;
-  --grab-height: 44px;
-}
-
-.sheet-inner {
-  height: 100%;
-  padding-top: var(--grab-height);
-  display: flex;
-  flex-direction: column;
-}
-
-/* collapsed mini-player */
-.collapsed-mini-player {
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: var(--grab-height);
-  height: calc(var(--sheet-mini-height) - var(--grab-height));
-  padding: 0 16px 10px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  opacity: 0;
-  pointer-events: none;
-}
-
-.collapsed .collapsed-mini-player { pointer-events: auto; }
-
-/* The same hit target stays under pointer capture and retains keyboard focus
-   when its expand/collapse action changes. */
-.sheet-grab {
-  position: absolute;
-  top: 0;
-  left: calc(50% - 56px);
-  width: 112px;
-  height: var(--grab-height);
-  z-index: 2;
-  background: transparent;
-  border: 0;
-  border-radius: 18px;
-  cursor: grab;
-  touch-action: none;
-  user-select: none;
-  -webkit-user-select: none;
-}
-
-.sheet-grab::after {
-  content: '';
-  position: absolute;
-  top: 13px;
-  left: 50%;
-  width: 50px;
-  height: 5px;
-  border-radius: 999px;
-  background: #aaa;
-  transform: translateX(-50%);
-}
-
-.sheet-grab:focus-visible { outline: 2px solid #17664f; outline-offset: -5px; }
+.player-card { position: absolute; inset: 0; z-index: 10; pointer-events: none; }
+.sheet-content { position: absolute; inset: 0 0 auto; height: 100%; background: #fff; color: #121212;
+  border-radius: 44px 44px 0 0; box-shadow: 0 -18px 58px #0003; overflow: hidden; pointer-events: auto;
+  will-change: transform; --grab-height: 44px; }
+.browse-focus:not(.collapsed) .sheet-content { border-radius: 32px 32px 0 0; --grab-height: 28px; }
+.sheet-inner { height: 100%; padding-top: var(--grab-height); display: flex; flex-direction: column; }
+.sheet-grab { position: absolute; top: 0; left: calc(50% - 56px); width: 112px; height: var(--grab-height);
+  z-index: 3; background: transparent; border: 0; border-radius: 18px; cursor: grab; touch-action: none;
+  user-select: none; -webkit-user-select: none; }
+.sheet-grab::after { content: ''; position: absolute; top: 12px; left: 50%; width: 45px; height: 4px; border-radius: 999px;
+  background: #a9a9a9; transform: translateX(-50%); }
 [data-dragging] .sheet-grab { cursor: grabbing; }
-
-.mini-content {
-  flex: 1;
-  display: grid;
-  grid-template-columns: 1fr auto 1fr;
-  align-items: center;
-  gap: 14px;
-  width: 100%;
-}
-
-.mini-info {
-  min-width: 0;
-}
-
-.mini-station-name {
-  font-size: 15px;
-  font-weight: 650;
-  color: #111;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.mini-station-meta {
-  font-size: 11px;
-  color: #999;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.mini-wave {
-  height: 42px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  overflow: hidden;
-}
-
-.mini-wave span {
-  width: 5px;
-  border-radius: 999px;
-  background: #111;
-  height: calc(8px + var(--h) * 1px);
-  opacity: var(--o);
-  animation: miniWave 1.2s ease-in-out infinite;
-  animation-delay: calc(var(--i) * -0.045s);
-}
-
-.mini-wave.paused span {
-  animation-play-state: paused;
-}
-
-@keyframes miniWave {
-  0%, 100% { transform: scaleY(0.8); }
-  50% { transform: scaleY(1.25); }
-}
-
-.mini-controls {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 8px;
-}
-
-.mini-btn {
-  width: 32px;
-  height: 32px;
-  border-radius: 50%;
-  border: none;
-  background: transparent;
-  color: #555;
-  display: grid;
-  place-items: center;
-  cursor: pointer;
-  transition: background 0.15s;
-}
-
-.mini-btn:active {
-  background: rgba(0,0,0,0.06);
-}
-
-.mini-play-btn {
-  width: 42px;
-  height: 42px;
-  border-radius: 50%;
-  border: none;
-  background: #0c0c0d;
-  color: white;
-  display: grid;
-  place-items: center;
-  cursor: pointer;
-  transition: transform 0.2s ease;
-  position: relative;
-  z-index: 2;
-}
-
-.mini-play-btn:active {
-  transform: scale(0.95);
-}
-
-.mini-pause-icon {
-  width: 14px;
-  height: 16px;
-  display: flex;
-  gap: 4px;
-}
-
-.mini-pause-icon::before,
-.mini-pause-icon::after {
-  content: "";
-  width: 4px;
-  border-radius: 8px;
-  background: currentColor;
-}
-
-/* expanded content */
-.expanded-content {
-  flex: 1;
-  max-height: calc(100% - var(--sheet-expanded-y));
-  display: flex;
-  flex-direction: column;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  position: relative;
-}
-
+button { font: inherit; color: inherit; cursor: pointer; }
+button:focus-visible, input:focus-visible { outline: 2px solid #353535; outline-offset: -3px; }
+.collapsed-mini-player { position: absolute; inset: var(--grab-height) 0 auto; height: calc(var(--sheet-mini-height) - var(--grab-height));
+  display: grid; place-items: start center; opacity: 0; pointer-events: none; }
+.collapsed .collapsed-mini-player { pointer-events: auto; }
+.mini-content { display: inline-flex; align-items: center; gap: 10px; border: 0; background: transparent; font-size: 14px; font-weight: 540;
+  color: #595959; min-height: 44px; padding: 0 12px; margin-top: -8px; }
+.mini-content svg { width: 13px; fill: none; stroke: currentColor; stroke-width: 1.5; }
+.expanded-content { height: calc(100% - var(--sheet-expanded-y)); flex: 0 1 auto; min-height: 0; display: flex;
+ flex-direction: column; position: relative; }
 .collapsed .expanded-content { pointer-events: none; }
-
-.sheet-header {
-  position: relative;
-  padding: 0 28px;
-  flex-shrink: 0;
-}
-
-.station-badge {
-  display: inline-block;
-  padding: 4px 12px;
-  border-radius: 999px;
-  background: rgba(0,0,0,0.06);
-  font-size: 12px;
-  font-weight: 600;
-  color: #666;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-  margin-bottom: 12px;
-}
-
-.station-name {
-  overflow-wrap: anywhere;
-  margin: 0 0 8px;
-  font-size: clamp(28px, 7vw, 40px);
-  line-height: 0.96;
-  letter-spacing: -2px;
-  font-weight: 820;
-}
-
-.station-meta {
-  color: #8a8a8a;
-  font-size: 16px;
-}
-
-.station-scene {
-  color: #aaa;
-  font-size: 13px;
-  margin-top: 4px;
-}
-
-.main-controls {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 20px;
-  margin: 20px 0;
-}
-
-.round-btn {
-  width: 56px;
-  height: 56px;
-  border-radius: 50%;
-  border: none;
-  background: #0c0c0d;
-  color: white;
-  display: grid;
-  place-items: center;
-  cursor: pointer;
-  transition: transform 0.2s ease;
-}
-
-.round-btn.small {
-  width: 42px;
-  height: 42px;
-  background: #f0f0f0;
-  color: #333;
-}
-
-.round-btn:active {
-  transform: scale(0.95);
-}
-
-.spinner {
-  width: 20px;
-  height: 20px;
-  border: 2px solid rgba(255,255,255,0.3);
-  border-top-color: #fff;
-  border-radius: 50%;
-  animation: spin 0.8s linear infinite;
-}
-
-@keyframes spin {
-  to { transform: rotate(360deg); }
-}
-
-.pause-icon {
-  width: 13px;
-  height: 15px;
-  display: flex;
-  gap: 4px;
-}
-
-.pause-icon::before,
-.pause-icon::after {
-  content: "";
-  width: 4px;
-  border-radius: 8px;
-  background: currentColor;
-}
-
-.progress-section {
-  margin-bottom: 8px;
-}
-
-.bar {
-  height: 4px;
-  background: #dddddd;
-  border-radius: 999px;
-  overflow: hidden;
-  cursor: pointer;
-  position: relative;
-}
-
-.bar::after {
-  content: '';
-  position: absolute;
-  inset: -8px 0;
-}
-
-.bar-fill {
-  height: 100%;
-  background: #111;
-  border-radius: inherit;
-  transition: width 0.1s linear;
-}
-
-.time-row {
-  display: flex;
-  justify-content: space-between;
-  font-size: 13px;
-  color: #999;
-  margin-top: 6px;
-}
-
-.live-indicator {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 14px;
-  font-weight: 600;
-  color: #e74c3c;
-  margin: 16px 0 8px;
-}
-
-.live-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: #e74c3c;
-  animation: livePulse 1.5s ease-in-out infinite;
-}
-
-@keyframes livePulse {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.4; }
-}
-
-/* station list */
-.station-list-section {
-  flex: 0 0 auto;
-  padding: 0 28px max(32px, env(safe-area-inset-bottom));
-  -webkit-overflow-scrolling: touch;
-}
-
-.list-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 16px 0 12px;
-  border-bottom: 1px solid #f0f0f0;
-}
-
-.list-title {
-  font-size: 14px;
-  font-weight: 700;
-  color: #333;
-}
-
-.list-actions {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.list-count {
-  font-size: 12px;
-  color: #999;
-}
-
-.refresh-btn {
-  width: 28px;
-  height: 28px;
-  border-radius: 50%;
-  border: none;
-  background: #f5f5f5;
-  color: #666;
-  display: grid;
-  place-items: center;
-  cursor: pointer;
-  transition: background 0.15s, transform 0.2s;
-}
-
-.refresh-btn:active {
-  transform: scale(0.9);
-}
-
-.refresh-btn:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-.spinning {
-  animation: spin 1s linear infinite;
-}
-
-.station-list {
-  display: flex;
-  flex-direction: column;
-}
-
-.station-item {
-  width: 100%;
-  font: inherit;
-  text-align: left;
-  border: 0;
-  background: transparent;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 14px 0;
-  border-bottom: 1px solid #f5f5f5;
-  cursor: pointer;
-  transition: background 0.15s;
-}
-
-.station-item:active {
-  background: #fafafa;
-}
-
-.station-item.active .station-item-name {
-  color: #111;
-  font-weight: 700;
-}
-
-.station-item-cover {
-  width: 40px;
-  height: 40px;
-  border-radius: 6px;
-  object-fit: cover;
-  flex-shrink: 0;
-  margin-right: 12px;
-}
-
-.station-item-cover-placeholder {
-  width: 40px;
-  height: 40px;
-  border-radius: 6px;
-  flex-shrink: 0;
-  margin-right: 12px;
-  background: linear-gradient(135deg, #e8e8e8, #f5f5f5);
-}
-
-.station-item-info {
-  min-width: 0;
-  flex: 1;
-}
-
-.station-item-name {
-  font-size: 15px;
-  font-weight: 500;
-  color: #333;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.station-item-style {
-  font-size: 12px;
-  color: #999;
-  margin-top: 2px;
-}
-
-.station-item-playing {
-  display: flex;
-  align-items: flex-end;
-  gap: 2px;
-  height: 16px;
-  margin-left: 12px;
-}
-
-.playing-bar {
-  width: 3px;
-  border-radius: 999px;
-  background: #111;
-  animation: playingBar 0.8s ease-in-out infinite;
-  animation-delay: calc(var(--i) * 0.15s);
-}
-
-@keyframes playingBar {
-  0%, 100% { height: 4px; }
-  50% { height: 14px; }
-}
-.playback-error, .list-notice { margin: 8px 0; font-size: 13px; line-height: 1.4; }
-.playback-error { color: #923a20; }
-.list-notice { color: #666; }
-.mini-play-btn:disabled, .round-btn:disabled { opacity: .55; cursor: not-allowed; }
-@media (prefers-reduced-motion: reduce) {
-  .mini-wave span, .playing-bar { animation: none; }
-  .mini-btn, .mini-play-btn, .round-btn, .refresh-btn, .station-item { transition: none; }
-}
+.sheet-header { position: relative; flex: none; margin: 0 var(--page-inset); border-bottom: 1px solid #eaeaea; }
+.track-copy { min-width: 0; }
+.station-badge { display: inline-flex; padding: 4px 10px; border-radius: 99px; background: #f2f2f2; font-size: 11px;
+  line-height: 1.4; font-weight: 650; color: #575757; margin-bottom: 8px; }
+.station-name { font-size: clamp(27px,7vw,36px); letter-spacing: -.055em; font-weight: 800; line-height: 1.14;
+  overflow: hidden; white-space: nowrap; text-overflow: ellipsis; margin: 0 0 5px; }
+.station-meta { color: #6a6a6a; font-size: 14px; line-height: 1.4; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+.main-controls, .track-tools { display: flex; align-items: center; }
+.main-controls { justify-content: center; gap: 13px; margin: 16px 0 17px; }
+.track-tools { position: absolute; right: 0; top: -4px; }
+.track-tools button, .round-btn { border: 0; display: grid; place-items: center; padding: 0; }
+.track-tools button { background: transparent; width: 44px; height: 44px; border-radius: 11px; color: #555; }
+.track-tools svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linejoin: round; stroke-linecap: round; }
+.round-btn { width: 54px; height: 54px; border-radius: 50%; background: #111; color: white; }
+.round-btn svg { width: 17px; height: 17px; fill: currentColor; stroke: currentColor; stroke-width: 1.5; stroke-linejoin: round; stroke-linecap: round; }
+.round-btn.small { width: 44px; height: 44px; background: #f3f3f3; color: #333; }
+.round-btn:disabled { background: #737373; cursor: not-allowed; }
+.round-btn:active:not(:disabled) { transform: scale(.94); }
+.pause-icon { height: 14px; width: 11px; border-left: 4px solid; border-right: 4px solid; }
+.spinner { width: 17px; height: 17px; border: 2px solid #ffffff60; border-top-color: white; border-radius: 50%; animation: spin 1s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg) } }
+.compact.sheet-header { min-height: 52px; display: flex; gap: 3px; align-items: center; }
+.compact .track-copy { margin-right: auto; min-width: 0; }
+.compact .station-name { font-size: 17px; line-height: 1.1; margin: 0 0 3px; letter-spacing: -.02em; }
+.compact .station-meta { font-size: 11px; line-height: 1.25; }
+.compact .main-controls { gap: 0; margin: 0; }
+.compact .track-tools { position: static; }
+.compact .track-tools button { width: 44px; }
+.compact .round-btn { width: 44px; height: 44px; background: transparent; color: #171717; }
+.compact .round-btn.primary { background: radial-gradient(circle, #141414 0 60%, transparent 62%); color: white; }
+.compact .round-btn.primary:disabled { background: radial-gradient(circle, #737373 0 60%, transparent 62%); }
+.compact .round-btn.small svg { width: 15px; }
+.progress-section { margin-bottom: 8px; }
+.progress-label { display: flex; align-items: center; height: 20px; }
+.progress-label input { display: block; width: 100%; height: 20px; appearance: none; -webkit-appearance: none; background: transparent; cursor: pointer; }
+.progress-label input::-webkit-slider-runnable-track { height: 3px; border-radius: 99px; background: linear-gradient(to right, #151515 var(--progress), #e4e4e4 var(--progress)); }
+.progress-label input::-webkit-slider-thumb { appearance: none; -webkit-appearance: none; width: 10px; height: 10px; margin-top: -3.5px; border-radius: 50%; background: #151515; }
+.progress-label input::-moz-range-track { height: 3px; border-radius: 99px; background: #e4e4e4; }
+.progress-label input::-moz-range-progress { height: 3px; background: #151515; }
+.progress-label input::-moz-range-thumb { border: 0; width: 10px; height: 10px; background: #151515; border-radius: 50%; }
+.time-row { display: flex; justify-content: space-between; font-size: 11px; color: #737373; }
+.playback-error, .list-notice { font-size: 12px; color: #575757; line-height: 1.5; }
+.playback-error { padding: 4px var(--page-inset); }
+.station-list-section { min-height: 0; flex: 1 1 auto; overflow-y: auto; overscroll-behavior-y: contain;
+ padding: 0 var(--page-inset) max(20px,env(safe-area-inset-bottom)); -webkit-overflow-scrolling: touch; }
+.list-header { min-height: 44px; display: flex; align-items: center; justify-content: space-between; }
+.list-header h3 { font-size: 14px; font-weight: 700; margin: 0; }
+.list-header > span, .list-header button { font-size: 11px; color: #656565; }
+.refresh-btn { background: none; border: 0; padding: 0 4px; min-height: 44px; }
+.live-list { display: flex; overflow-x: auto; gap: 8px; scroll-snap-type: x proximity; scrollbar-width: none; }
+.live-list::-webkit-scrollbar { display: none; }
+.station-item { text-align: left; }
+.live-tile { flex: 0 0 42%; scroll-snap-align: start; border: 1px solid #e4e4e4; border-radius: 14px; padding: 11px 12px;
+ display: grid; gap: 2px; min-width: 112px; background: #f6f6f6; }
+.live-tile[aria-current=true] { border-color: #777; }
+.on-air { display: inline-flex; align-items: center; gap: 4px; margin-bottom: 4px; font-size: 9px; line-height: 1;
+ font-weight: 660; letter-spacing: .1em; color: #717171; }
+.on-air i { width: 4px; height: 4px; display: block; background: #666; border-radius: 50%; }
+.live-tile[aria-current=true] .on-air i { background: #12644e; }
+.station-item strong, .station-item small { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.station-item strong { font-size: 14px; line-height: 1.45; }
+.station-item small { font-size: 11px; color: #666; line-height: 1.45; }
+.playlist-item { width: 100%; display: flex; align-items: center; gap: 11px; border: 0; padding: 6px 2px 10px;
+ border-bottom: 1px solid #ededed; background: white; }
+.playlist-item img, .disc-art { width: 39px; height: 39px; border-radius: 9px; object-fit: cover; flex: none; }
+.disc-art { background: radial-gradient(circle, #fff 0 6%, #181818 7% 17%, transparent 18%),
+ repeating-radial-gradient(circle, #252525 0 2px, #535353 3px, #202020 4px); }
+.station-item-info { min-width: 0; }
+.chevron { margin-left: auto; color: #777; font-size: 19px; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+@media(prefers-reduced-motion: reduce) { .spinner { animation: none; } }
 </style>

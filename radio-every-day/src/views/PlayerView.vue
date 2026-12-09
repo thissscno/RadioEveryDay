@@ -1,44 +1,53 @@
 <template>
-  <div class="player-view" :class="{ collapsed: isCollapsed }">
+  <div class="player-view" :class="{ collapsed: isCollapsed }" :style="viewportStyle">
     <HeroSection
       :is-playing="isPlaying" :is-buffering="busy" :current-time-formatted="currentTimeFormatted"
-      :is-collapsed="isCollapsed" :station-name="displayName" :station-category="station.category"
+      :is-collapsed="isCollapsed" :browsing="compact && !isCollapsed" :station-name="displayName" :station-category="station.category"
       :station-style="displayStyle" :cover-url="cover" :up-next="upNext" :preview-mode="isDemo"
       @toggle-play="togglePlay"
     />
     <PlayerCard
       :station-name="displayName" :station-category="station.category" :station-style="displayStyle"
-      :station-scene="isDemo ? '预览 · 不播放音频' : currentTrack ? station.name : station.scene" :preview-mode="isDemo"
+      :compact="compact" :preview-mode="isDemo"
       :is-playing="isPlaying" :is-buffering="busy" :is-live-stream="!currentTrack"
-      :progress="progress" :current-time="currentTime" :current-time-formatted="currentTimeFormatted"
+      :progress="progress" :current-time-formatted="currentTimeFormatted"
       :duration-formatted="durationFormatted" :is-collapsed="isCollapsed"
-      :current-index="stationIndex" :total-stations="allStations.length" :stations="allStations"
+      :current-index="stationIndex" :stations="allStations"
       :is-loading="onlineStations?.isLoading.value" :notice="onlineStations?.notice.value" :section="section" :playback-error="error || playbackError"
       @toggle-play="togglePlay" @seek="seekPlayback" @prev="step(-1)" @next="step(1)" @expand="isCollapsed = false"
-      @collapse="isCollapsed = true" @select-station="chooseStation" @refresh="refreshStations"
+      @collapse="collapseSheet" @browse-intent="stationCompact = true" @open-queue="openDetail('queue')" @open-lyrics="openDetail('lyrics')" @select-station="chooseStation" @refresh="refreshStations"
     >
       <template #tabs>
         <nav class="browse-nav" aria-label="音乐浏览">
           <button v-for="([id, name]) in sections" :key="id" type="button"
-            :aria-pressed="section === id" @click="section = id">{{ name }}</button>
+            :aria-pressed="section === id" @click="switchSection(id)">{{ name }}</button>
         </nav>
       </template>
-      <section v-if="section === 'queue'" aria-label="播放队列">
-        <p v-if="!currentTrack" class="queue-note">当前是直播电台。选择一个歌单或搜索歌曲即可查看播放队列。</p>
-        <template v-else>
-          <p class="queue-note">{{ isDemo ? station.name + ' · 队列预览' : station.name }} · 第 {{ trackIndex + 1 }} / {{ station.tracks.length }} 首</p>
-          <button v-for="(track, i) in station.tracks.slice(0, visibleCount)" :key="track.id + ':' + i"
-            class="queue-item" :aria-current="trackIndex === i ? 'true' : undefined" @click="chooseTrack(i)">
-            <span>{{ i + 1 }}. {{ track.name }}</span><small>{{ isDemo ? [track.artist, track.album].join(' · ') : track.artist }}</small>
-          </button>
-          <button v-if="visibleCount < station.tracks.length" class="more" @click="visibleCount += 50">显示更多歌曲</button>
-        </template>
-      </section>
       <MusicBrowser v-show="section === 'search'" :demo-tracks="isDemo ? demoStation.tracks : null" @choose="chooseResult" />
-      <LyricPanel v-if="!isDemo && section === 'lyrics'" :track="currentTrack" :time="currentTime" :lines="lines"
-        :loading="lyricsLoading || (currentTrack?.provider !== 'netease' && resolving)"
-        :error="lyricsError" @retry="loadLyrics" />
     </PlayerCard>
+    <dialog ref="detailDialog" class="detail-dialog" :aria-label="detail === 'lyrics' ? '同步歌词' : '播放队列'"
+      @close="detail = null" @click.self="dismissBackdrop">
+      <div class="detail-content">
+        <header class="detail-heading">
+          <div><small>正在听 · {{ station.name }}</small><h2>{{ detail === 'lyrics' ? '同步歌词' : '播放队列' }}</h2></div>
+          <button type="button" autofocus class="detail-close" @click="detailDialog.close()" aria-label="关闭">×</button>
+        </header>
+        <div class="detail-list">
+          <template v-if="detail === 'queue' && currentTrack">
+            <p class="queue-note">第 {{ trackIndex + 1 }} / {{ station.tracks.length }} 首</p>
+            <button v-for="(track, i) in station.tracks.slice(0, visibleCount)" :key="track.id + ':' + i"
+              class="queue-item" :aria-current="trackIndex === i ? 'true' : undefined" @click="chooseTrack(i)">
+              <span class="queue-no">{{ String(i + 1).padStart(2, '0') }}</span>
+              <span class="queue-copy"><strong>{{ track.name }}</strong><small>{{ [track.artist, track.album].filter(Boolean).join(' · ') }}</small></span>
+              <span v-if="trackIndex === i" class="queue-tag">当前</span>
+            </button>
+            <button v-if="visibleCount < station.tracks.length" class="more" @click="visibleCount += 50">显示更多歌曲</button>
+          </template>
+          <LyricPanel v-if="detail === 'lyrics' && currentTrack && !isDemo" :track="currentTrack" :time="currentTime" :lines="lines"
+            :loading="lyricsLoading || (currentTrack.provider !== 'netease' && resolving)" :error="lyricsError" @retry="loadLyrics" />
+        </div>
+      </div>
+    </dialog>
   </div>
 </template>
 
@@ -58,12 +67,39 @@ import { lyricLines } from '../utils/musicLyrics.js'
 
 const route = useRoute()
 const isDemo = import.meta.env.MODE === 'pages-preview' || route.query.demo === '1'
-const sections = isDemo ? [['queue', '队列'], ['search', '搜歌']]
-  : [['stations', '电台'], ['queue', '队列'], ['search', '搜歌'], ['lyrics', '歌词']]
-const section = ref(isDemo ? 'queue' : 'stations'), isCollapsed = ref(isDemo), visibleCount = ref(50)
+const sections = [['stations', '电台'], ['search', '搜歌']]
+const section = ref('stations'), isCollapsed = ref(false), visibleCount = ref(50)
+const stationCompact = ref(false), compact = computed(() => section.value === 'search' || stationCompact.value)
+const detail = ref(null), detailDialog = ref(null), viewportStyle = ref(null)
+function switchSection(id) {
+  if (id === 'stations') stationCompact.value = false
+  section.value = id
+}
+function collapseSheet() {
+  if (section.value === 'search' && document.activeElement?.matches('input')) document.activeElement.blur()
+  isCollapsed.value = true
+  stationCompact.value = false
+}
+function openDetail(type) {
+  if (!currentTrack.value || (type === 'lyrics' && isDemo)) return
+  detail.value = type
+  detailDialog.value?.showModal()
+}
+function dismissBackdrop(event) {
+  // Dialog occupies only the white panel: backdrop clicks target the dialog itself.
+  const r = event.currentTarget.getBoundingClientRect()
+  if (event.clientY < r.top || event.clientY > r.bottom || event.clientX < r.left || event.clientX > r.right) detailDialog.value.close()
+}
+function syncViewport() {
+  const view = window.visualViewport
+  // Keyboard resizes only the visual viewport in Safari and Chromium's default
+  // mobile configuration. Leave ordinary zoom/pinch in the browser's hands.
+  if (!view || view.scale !== 1 || view.height >= window.innerHeight - 80) { viewportStyle.value = null; return }
+  viewportStyle.value = { height: Math.round(view.height) + 'px', top: Math.round(view.offsetTop) + 'px' }
+}
 const onlineStations = isDemo ? null : useNeteaseStations()
 const radio = defaultStations.map((s, i) => ({ ...s, key: 'radio:' + i }))
-const allStations = computed(() => isDemo ? [demoStation] : [...onlineStations.stations.value, ...radio])
+const allStations = computed(() => isDemo ? [demoStation, ...radio] : [...onlineStations.stations.value, ...radio])
 const station = shallowRef(allStations.value[0]), trackIndex = ref(0)
 const stationIndex = computed(() => allStations.value.findIndex(s => s.key === station.value.key))
 const currentTrack = computed(() => station.value.tracks?.[trackIndex.value] || null)
@@ -126,7 +162,10 @@ function select(group, index = 0) {
   if (!isDemo) start()
 }
 function chooseStation(index) {
-  if (allStations.value[index]) select(allStations.value[index])
+  const next = allStations.value[index]
+  if (!next) return
+  select(next)
+  if (isDemo && next.tracks?.length) openDetail('queue')
 }
 function chooseTrack(index) {
   if (station.value.tracks?.[index]) select(station.value, index)
@@ -164,7 +203,7 @@ async function loadLyrics() {
   lyricsLoading.value = false
   lyricTrack = null
   const track = currentTrack.value
-  if (!track || section.value !== 'lyrics') return
+  if (!track || detail.value !== 'lyrics') return
   if (track.provider !== 'netease') {
     lines.value = lyricLines({ lrc: resolved.value?.lrc })
     return
@@ -181,9 +220,9 @@ async function loadLyrics() {
     if (lyricJob === controller) lyricsLoading.value = false
   }
 }
-watch([section, currentTrack, resolved], () => {
+watch([detail, currentTrack, resolved], () => {
   // Getting the NetEase playback URL doesn't invalidate its independent lyric request.
-  if (section.value === 'lyrics' && lyricTrack && lyricTrack === currentTrack.value) return
+  if (detail.value === 'lyrics' && lyricTrack && lyricTrack === currentTrack.value) return
   loadLyrics()
 })
 function refreshStations() {
@@ -193,41 +232,45 @@ function seekPlayback(ratio) {
   if (!isDemo) seek(ratio)
 }
 onMounted(async () => {
+  syncViewport()
+  window.visualViewport?.addEventListener('resize', syncViewport)
+  window.visualViewport?.addEventListener('scroll', syncViewport)
   if (!onlineStations) return
   await onlineStations.loadStations()
   if (!touched) station.value = allStations.value[0]
 })
-onUnmounted(() => { mediaJob?.abort(); lyricJob?.abort() })
+onUnmounted(() => {
+  window.visualViewport?.removeEventListener('resize', syncViewport)
+  window.visualViewport?.removeEventListener('scroll', syncViewport)
+  mediaJob?.abort(); lyricJob?.abort()
+})
 </script>
 
 <style scoped>
-.player-view { --motion-main: 560ms; --ease-main: cubic-bezier(.22,1,.36,1);
+.player-view { --page-inset: clamp(18px,6vw,28px); --motion-main: 560ms; --ease-main: cubic-bezier(.22,1,.36,1);
   height: 100vh; height: 100dvh; max-width: 430px; margin: 0 auto; overflow: hidden; position: relative; background: #090a0e; color: #fff; }
-.browse-nav {
-  position: sticky; top: 0; z-index: 1; display: flex;
-  gap: clamp(6px, 3vw, 14px); background: white;
-  border-bottom: 1px solid #e5e5e5;
-}
-.browse-nav button {
-  position: relative; display: grid; place-items: center; min-width: 48px; min-height: 48px;
-  padding: 3px 6px 5px; border: 0; border-radius: 0; background: transparent;
-  color: #606060; font: inherit; font-size: 15px; line-height: 1.25; font-weight: 500;
-  cursor: pointer; -webkit-tap-highlight-color: transparent;
-}
-.browse-nav button[aria-pressed=true] { color: #151515; font-size: 17px; font-weight: 700; }
-.browse-nav button[aria-pressed=true]::after {
-  content: ''; position: absolute; inset-block-end: -1px; inset-inline-start: 50%;
-  width: 24px; height: 3px; transform: translateX(-50%); border-radius: 3px;
-  background: currentColor;
-}
-.browse-nav button:focus-visible { outline: 2px solid #151515; outline-offset: -4px; }
-@media (hover: hover) { .browse-nav button:hover { color: #151515; } }
-@media (forced-colors: active) {
-  .browse-nav button[aria-pressed=true]::after { background: Highlight; forced-color-adjust: none; }
-}
-.queue-note { color: #666; font-size: 13px; margin: 10px 0; }
-.queue-item { width: 100%; display: grid; gap: 4px; font: inherit; text-align: left; border: 0; border-bottom: 1px solid #eee; padding: 10px 0; background: transparent; color: #222; cursor: pointer; }
-.queue-item[aria-current=true] { color: #12644e; font-weight: 600; }
-.queue-item small { color: #666; }
-.more { width: 100%; margin: 8px 0; font: inherit; font-size: 14px; border: 0; cursor: pointer; padding: 7px 0; border-radius: 10px; background: #f3f3f3; color: #4b4b4b; }
+.browse-nav { flex: 0 0 auto; display: flex; align-self: flex-start; margin: 12px var(--page-inset) 4px; padding: 3px; border-radius: 11px;
+  background: #f2f2f2; }
+.browse-nav button { display: grid; place-items: center; min-width: 65px; min-height: 44px; padding: 4px 15px;
+  border: 0; border-radius: 8px; background: transparent; color: #656565; font: inherit; font-size: 14px; font-weight: 520;
+  cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.browse-nav button[aria-pressed=true] { background: #fff; color: #151515; font-weight: 720; box-shadow: 0 1px 4px #0002; }
+button:focus-visible { outline: 2px solid #151515; outline-offset: -3px; }
+.detail-dialog { position: fixed; inset: auto 0 0; width: min(100%,430px); max-width: 100%; max-height: min(72dvh,570px); padding: 0;
+  margin: 0 auto; border: 0; border-radius: 27px 27px 0 0; background: white; color: #161616; }
+.detail-dialog::backdrop { background: #0007; }
+.detail-content { display: flex; flex-direction: column; max-height: min(72dvh,570px); }
+.detail-heading { display: flex; flex-shrink: 0; align-items: center; justify-content: space-between; padding: 20px var(--page-inset) 12px; border-bottom: 1px solid #eee; }
+.detail-heading small, .queue-note { color: #626262; font-size: 12px; }
+.detail-heading h2 { margin: 4px 0 0; font-size: 23px; letter-spacing: -.04em; }
+.detail-close { width: 44px; height: 44px; font-size: 23px; background: #f4f4f4; border: 0; border-radius: 50%; color: #444; cursor:pointer; }
+.detail-list { padding: 12px var(--page-inset) max(18px,env(safe-area-inset-bottom)); overflow-y: auto; overscroll-behavior: contain; min-height: 100px; }
+.queue-item { display: flex; align-items: center; gap: 12px; width: 100%; font: inherit; text-align: left; border: 0; border-bottom: 1px solid #eee; padding: 9px 2px; background: white; color: #222; cursor: pointer; }
+.queue-no { font-size: 11px; color: #707070; font-variant-numeric: tabular-nums; }
+.queue-copy { min-width: 0; }
+.queue-copy strong, .queue-copy small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.queue-copy strong { font-size: 14px; }
+.queue-copy small { font-size: 12px; color: #656565; margin-top: 3px; }
+.queue-tag { margin-left: auto; border-radius: 6px; background: #ebf6f1; color: #12644e; font-size: 10px; padding: 3px 6px; }
+.more { width: 100%; min-height: 44px; font: inherit; border: 0; background: #f3f3f3; cursor: pointer; }
 </style>

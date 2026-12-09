@@ -1,5 +1,5 @@
 <template>
-  <div class="hero-section" :class="{ 'hero-section--collapsed': isCollapsed, 'hero-section--preview': previewMode }"
+  <div class="hero-section" :class="{ 'hero-section--collapsed': isCollapsed, 'hero-section--preview': previewMode, 'hero-section--browse': browsing }"
     :style="{ '--mini-player-height': MINI_HEIGHT + 'px' }">
     <div class="hero">
       <div v-if="coverUrl" class="cover-bg">
@@ -17,7 +17,7 @@
           </div>
         </div>
         <div class="topbar-right">
-          <div class="time">{{ currentTimeFormatted }}</div>
+          <div v-if="isCollapsed && !previewMode" class="time">{{ currentTimeFormatted }}</div>
           <span v-if="previewMode" class="preview-badge" title="本页不播放音频">静音演示</span>
         </div>
       </div>
@@ -76,6 +76,7 @@ const props = defineProps({
   coverUrl: { type: String, default: '' },
   upNext: { type: Array, default: () => [] },
   previewMode: Boolean,
+  browsing: Boolean,
 })
 
 defineEmits(['toggle-play'])
@@ -124,7 +125,7 @@ const waveHeights = [
   width: 100%;
   height: 100%;
   object-fit: cover;
-  filter: blur(40px) brightness(0.4) saturate(1.2);
+  filter: grayscale(1) blur(40px) brightness(0.4);
   transform: scale(1.3);
   opacity: 0.7;
 }
@@ -391,7 +392,7 @@ const waveHeights = [
 }
 
 .center-play-btn:disabled {
-  background: #dbe8e4;
+  background: #e2e2e2;
   cursor: not-allowed;
 }
 
@@ -419,7 +420,7 @@ const waveHeights = [
 
 .up-next h2 {
   padding: 0 1px 4px;
-  color: var(--soft-green);
+  color: #eee;
   font-size: 12px;
   font-weight: 650;
   line-height: 1.3;
@@ -443,8 +444,8 @@ const waveHeights = [
   place-items: center;
   width: 24px;
   height: 22px;
-  color: var(--soft-green);
-  background: rgba(117, 226, 189, 0.12);
+  color: #e5e5e5;
+  background: rgba(255, 255, 255, 0.09);
   border-radius: 6px;
   font-size: 10px;
   font-variant-numeric: tabular-nums;
@@ -542,4 +543,11 @@ const waveHeights = [
     animation: none;
   }
 }
+.hero-section--browse .hero { padding-block-start: clamp(8px, 2.6dvh, 22px); }
+.hero-section--browse .brand-name { font-size: 23px; }
+.hero-section--browse .avatar { width: 26px; height: 26px; }
+.hero-section--browse .status { display: none; }
+.hero-section--browse .wave-bg { top: 0; transform: translate3d(0, -54px, 0) scale(.65,.35); opacity: .55; }
+.hero-section--browse .preview-badge { font-size: 10px; }
+@media(max-height: 550px) { .hero-section--browse .hero { padding-top: 8px; } .hero-section--browse .wave-bg { visibility: hidden; } }
 </style>

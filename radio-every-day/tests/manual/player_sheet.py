@@ -1,6 +1,7 @@
 """Mobile Chromium smoke test for sheet gestures. Requires Python Playwright and Vite."""
 import io
 import os
+import re
 import wave
 from math import floor
 from urllib.parse import urlsplit
@@ -36,6 +37,8 @@ def fixtures(route):
                      "album": "Local album", "picUrl": ORIGIN._replace(path="/__cover.svg", query="", fragment="").geturl()}
         if url.path.endswith("/search"):
             return route.fulfill(json={"code": 200, "data": [candidate]})
+        if url.path.endswith("/lyric"):
+            return route.fulfill(json={"code": 200, "data": {"lrc": "[00:00.00]Local lyric"}})
         if url.path.endswith("/track"):
             candidate["url"] = ORIGIN._replace(path="/__audio.wav", query="", fragment="").geturl()
             return route.fulfill(json={"code": 200, "data": candidate})
@@ -86,7 +89,7 @@ def is_closed(page):
     return page.locator(CARD).evaluate("el => el.classList.contains('collapsed')")
 
 
-def state(page, closed):
+def state(page, closed, compact=False):
     handle = page.locator(EXPAND if closed else CLOSE)
     expect(handle).to_be_visible()
     expect(handle).to_have_attribute("aria-expanded", "false" if closed else "true")
@@ -94,7 +97,7 @@ def state(page, closed):
         "([sheet, card, expected, closed]) => "
         "Math.abs(document.querySelector(sheet).getBoundingClientRect().top - expected) < 1 "
         "&& document.querySelector(card).classList.contains('collapsed') === closed",
-        arg=[SHEET, CARD, SHUT if closed else OPEN, closed],
+        arg=[SHEET, CARD, SHUT if closed else (round(H * .135) if compact else OPEN), closed],
     )
 
 
@@ -176,35 +179,42 @@ def mobile_case(browser, reduced=False):
         for dy in (30, 66, 105, 160, 225):
             finger.move(90, H - 65 - dy)
         finger.end()
-        page.wait_for_function("document.querySelector('.expanded-content').scrollTop > 50")
+        # A vertical swipe in the discovery list compacts the header; the card
+        # itself stays expanded. Swipes on the drag handle are tested above.
+        state(page, False, compact=True)
+        expect(page.locator(".sheet-header")).to_have_class(re.compile("compact"))
         assert not is_closed(page), "List scrolling collapsed the sheet"
-        # Taps during a native inertial scroll are consumed to stop momentum.
-        page.wait_for_function("""() => {
-            const scroller = document.querySelector('.expanded-content')
-            if (window._lastScroll !== scroller.scrollTop) {
-              window._lastScroll = scroller.scrollTop
-              window._scrollSettle = performance.now()
-            }
-            return performance.now() - window._scrollSettle > 130
-        }""")
 
-        search_tab = page.get_by_role("button", name="搜歌")
+        search_tab = page.get_by_role("button", name="搜歌", exact=True)
         search_tab.tap()
         expect(search_tab).to_have_attribute("aria-pressed", "true")
-        page.get_by_role("searchbox", name="搜索关键词").fill("Local")
-        page.get_by_role("button", name="搜索", exact=True).tap()
+        query = page.get_by_role("searchbox", name="搜索关键词")
+        query.fill("Local")
+        query.press("Enter")
         page.get_by_role("button", name="Local test track", exact=False).tap()
         expect(page.get_by_role("heading", name="Local test track", level=2)).to_be_visible()
-        expect(page.get_by_text("Playing", exact=True)).to_be_visible()
+        expect(page.get_by_role("button", name="暂停", exact=True)).to_be_visible()
         assert not is_closed(page), "Search selection collapsed the sheet"
-        page.locator(".main-controls").get_by_role("button", name="pause").tap()
-        expect(page.get_by_text("Paused", exact=True)).to_be_visible()
+        page.get_by_role("button", name="同步歌词", exact=True).tap()
+        lyrics = page.get_by_role("dialog", name="同步歌词")
+        expect(lyrics.get_by_text("Local lyric", exact=True)).to_be_visible()
+        page.keyboard.press("Escape")
+        expect(lyrics).to_have_count(0)
+        page.get_by_role("button", name="播放队列", exact=True).tap()
+        queue = page.get_by_role("dialog", name="播放队列")
+        expect(queue.locator(".queue-item[aria-current=true]")).to_contain_text("Local test track")
+        queue.get_by_role("button", name="关闭", exact=True).tap()
+        expect(queue).to_have_count(0)
+        page.locator(".main-controls").get_by_role("button", name="暂停", exact=True).tap()
+        expect(page.locator(".main-controls").get_by_role("button", name="播放", exact=True)).to_be_visible()
         assert not is_closed(page), "Playback control collapsed the sheet"
         page.locator(CLOSE).tap()
         state(page, True)
-        page.locator(".mini-play-btn").tap()
+        assert page.locator(".collapsed-mini-player button").count() == 1
+        expect(page.get_by_role("button", name="上滑找歌与切台")).to_be_visible()
+        page.locator(".center-play-btn").tap()
         expect(page.get_by_text("Playing", exact=True)).to_be_visible()
-        assert is_closed(page), "Mini playback control expanded the sheet"
+        assert is_closed(page), "Immersive playback unexpectedly expanded the sheet"
         page.emulate_media(reduced_motion="reduce")
         assert page.locator(".ripple").evaluate("el => getComputedStyle(el).animationName") == "none"
         state(page, True)
