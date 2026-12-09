@@ -59,10 +59,17 @@ with sync_playwright() as playwright:
         expect(page.get_by_role("radio", name=name, exact=True)).to_be_visible()
     expect(page.locator("select")).to_have_count(0)
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+    thumb = page.locator(".source-thumb")
+    expect(thumb).to_have_count(1)
+    assert thumb.evaluate("(el) => getComputedStyle(el).transitionDuration") == "0s"
+    first_position = thumb.bounding_box()["x"]
     page.get_by_role("radio", name="QQ 音乐", exact=True).tap()
     expect(page.get_by_role("radio", name="QQ 音乐", exact=True)).to_be_checked()
+    middle_position = thumb.bounding_box()["x"]
+    assert middle_position > first_position + 30
     page.get_by_role("radio", name="QQ 音乐", exact=True).press("ArrowRight")
     expect(page.get_by_role("radio", name="酷狗", exact=True)).to_be_checked()
+    assert thumb.bounding_box()["x"] > middle_position + 30
     query = page.get_by_role("searchbox", name="搜索关键词")
     query.fill("周杰伦")
     query.press("Enter")

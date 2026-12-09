@@ -206,22 +206,22 @@ onUnmounted(() => { mediaJob?.abort(); lyricJob?.abort() })
 .browse-nav {
   position: sticky; top: 0; z-index: 1; display: flex;
   gap: clamp(6px, 3vw, 14px); background: white;
-  border-bottom: 1px solid #e1e6e3;
+  border-bottom: 1px solid #e5e5e5;
 }
 .browse-nav button {
   position: relative; display: grid; place-items: center; min-width: 48px; min-height: 48px;
   padding: 3px 6px 5px; border: 0; border-radius: 0; background: transparent;
-  color: #626c67; font: inherit; font-size: 15px; line-height: 1.25; font-weight: 500;
+  color: #606060; font: inherit; font-size: 15px; line-height: 1.25; font-weight: 500;
   cursor: pointer; -webkit-tap-highlight-color: transparent;
 }
-.browse-nav button[aria-pressed=true] { color: #193e32; font-size: 17px; font-weight: 700; }
+.browse-nav button[aria-pressed=true] { color: #151515; font-size: 17px; font-weight: 700; }
 .browse-nav button[aria-pressed=true]::after {
   content: ''; position: absolute; inset-block-end: -1px; inset-inline-start: 50%;
   width: 24px; height: 3px; transform: translateX(-50%); border-radius: 3px;
   background: currentColor;
 }
-.browse-nav button:focus-visible { outline: 2px solid #246b52; outline-offset: -4px; }
-@media (hover: hover) { .browse-nav button:hover { color: #193e32; } }
+.browse-nav button:focus-visible { outline: 2px solid #151515; outline-offset: -4px; }
+@media (hover: hover) { .browse-nav button:hover { color: #151515; } }
 @media (forced-colors: active) {
   .browse-nav button[aria-pressed=true]::after { background: Highlight; forced-color-adjust: none; }
 }
