@@ -97,7 +97,11 @@ def silent(browser):
     expect(page.locator(".daily-radio-card li")).to_have_count(3)
     expect(page.locator(".scene")).to_have_count(2)
     expect(page.locator(".preview-badge")).to_have_text("静音演示")
-    assert chat.bounding_box()["y"] + chat.bounding_box()["height"] <= H + 1
+    microphone = page.get_by_role("button", name="语音输入：按住说话，或轻点开始")
+    keyboard = page.get_by_role("button", name="切换到键盘输入")
+    expect(microphone).to_be_in_viewport()
+    assert not page.evaluate("document.activeElement?.matches('input,textarea')")
+    assert microphone.bounding_box()["y"] + microphone.bounding_box()["height"] <= H + 1
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
     shot("DISCOVER")
     page.emulate_media(reduced_motion="no-preference")
@@ -121,7 +125,8 @@ def silent(browser):
     page.emulate_media(reduced_motion="reduce")
     # Exercise the visual-viewport path for overlay keyboards (Playwright
     # emulates touch but does not create the native OS keyboard).
-    chat.focus()
+    keyboard.tap()
+    expect(chat).to_be_focused()
     viewport_h = H - 220
     page.evaluate("""h => {
       Object.defineProperty(visualViewport,'height',{value:h,configurable:true});
@@ -173,6 +178,7 @@ def silent(browser):
     position = int(slider.input_value())
 
     original_next = tracks.nth(1).text_content()
+    if not chat.is_visible(): keyboard.tap()
     chat.fill("后面想安静一点")
     send.tap()
     expect(page.locator(".chat-status .pending")).to_be_visible()
@@ -203,7 +209,7 @@ def silent(browser):
     rows.filter(has_text="七里香").tap()
     expect(root).to_have_attribute("data-segment", "unit-2:song")
     expect(tracks.nth(2)).to_have_text("七里香")
-    expect(chat).to_be_visible()
+    expect(microphone).to_be_visible()
 
     page.get_by_role("button", name="收起播放器").tap()
     expect(page.get_by_role("button", name="暂停", exact=True)).to_have_count(1)
@@ -236,6 +242,7 @@ def silent(browser):
     skip.tap()
     expect(page.locator(".station-name")).to_have_text("稻香")
     fresh()
+    keyboard.tap()
     chat.fill("想听有劲的歌，去跑步")
     send.tap()
     expect(root).to_have_attribute("data-segment", "unit-1:host")
