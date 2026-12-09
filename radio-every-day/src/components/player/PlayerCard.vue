@@ -1,18 +1,25 @@
 <template>
-  <div class="player-card" :class="{ collapsed: isCollapsed }">
-    <Motion
-      class="sheet-content"
-      :animate="{ y: sheetY }"
-      :transition="{ type: 'spring', stiffness: 260, damping: 32 }"
-      :css="false"
-      @touchstart="onTouchStart"
-      @touchmove="onTouchMove"
-      @touchend="onTouchEnd"
-    >
+  <div ref="cardRef" class="player-card" :class="{ collapsed: isCollapsed }" :data-dragging="dragging || undefined">
+    <div ref="sheetRef" class="sheet-content"
+      :style="{ '--sheet-expanded-y': anchors.expanded + 'px', '--sheet-mini-height': MINI_HEIGHT + 'px' }">
+      <button
+        type="button"
+        class="sheet-grab"
+        :class="isCollapsed ? 'mini-handle' : 'sheet-handle'"
+        :data-sheet-handle="isCollapsed ? 'expand' : 'collapse'"
+        :aria-label="isCollapsed ? '展开播放器' : '收起播放器'"
+        :aria-expanded="!isCollapsed"
+        @pointerdown="beginDrag"
+        @pointermove="moveDrag"
+        @pointerup="endDrag"
+        @pointercancel="cancelDrag"
+        @lostpointercapture="cancelDrag"
+        @dragstart.prevent
+        @click.stop="clickHandle"
+      ></button>
       <div class="sheet-inner">
         <!-- collapsed mini-player -->
-        <div class="collapsed-mini-player" :inert="!isCollapsed">
-          <button class="mini-handle" aria-label="展开播放器" @click.stop="$emit('expand')"></button>
+        <div ref="miniRef" class="collapsed-mini-player" :inert="!isCollapsed">
           <div class="mini-content" @click.stop="$emit('expand')">
             <div class="mini-info">
               <div class="mini-station-name">{{ stationName }}</div>
@@ -51,9 +58,8 @@
         </div>
 
         <!-- expanded content -->
-        <div class="expanded-content" :inert="isCollapsed" :style="{ maxHeight: 'calc(100dvh - ' + expandedY + 'px)' }">
+        <div ref="expandedRef" class="expanded-content" :inert="isCollapsed">
           <div class="sheet-header">
-            <button class="sheet-handle" aria-label="收起播放器" @click="$emit('collapse')"></button>
             <div class="station-badge">{{ stationCategory }}</div>
             <h2 class="station-name">{{ stationName }}</h2>
             <div class="station-meta">{{ stationStyle }}</div>
@@ -143,13 +149,14 @@
           </div>
         </div>
       </div>
-    </Motion>
+    </div>
   </div>
 </template>
 
 <script setup>
-import { ref, computed, onMounted, onUnmounted } from 'vue'
-import { Motion } from 'motion-v'
+import { ref, computed, nextTick, onMounted, onUnmounted, watch } from 'vue'
+import { animate, motionValue } from 'motion-v'
+import { MINI_HEIGHT, sheetAnchors, startSheetGesture, moveSheetGesture, releaseSheetGesture } from '../../utils/sheetGesture.js'
 
 const props = defineProps({
   section: { type: String, default: 'stations' },
@@ -182,35 +189,150 @@ const miniWaveHeights = [
   32, 20, 18, 24, 14, 12, 20, 16,
 ]
 
-let touchStartY = 0
-let touchStartTarget = null
+const cardRef = ref(null), sheetRef = ref(null), miniRef = ref(null), expandedRef = ref(null)
+const height = ref(window.innerHeight)
+const anchors = computed(() => sheetAnchors(height.value))
+const dragging = ref(false)
+const sheetY = motionValue(anchor(props.isCollapsed))
+let pointer, suppressPointerClick = false, pendingRelease, reducedMotion, unpaint, observer
+const point = event => ({ x: event.clientX, y: event.clientY, time: event.timeStamp })
+const clampUnit = value => Math.max(0, Math.min(1, value))
 
-function onTouchStart(e) {
-  touchStartY = e.touches[0].clientY
-  touchStartTarget = e.target
+function anchor(collapsed) {
+  return collapsed ? anchors.value.collapsed : anchors.value.expanded
 }
 
-function onTouchMove(e) {
-  if (touchStartTarget?.closest('button, input, select, .station-list-section')) return
-  const dy = e.touches[0].clientY - touchStartY
-  if (dy > 80 && !props.isCollapsed) {
-    emit('collapse')
-  } else if (dy < -60 && props.isCollapsed) {
-    emit('expand')
+function paint(y) {
+  if (!sheetRef.value) return
+  // Only compositor-friendly properties change during movement; no Vue renders,
+  // geometry reads, filtering or scroll container resizing on pointermove.
+  sheetRef.value.style.transform = `translate3d(0, ${y}px, 0)`
+  const { expanded, collapsed } = anchors.value
+  const p = collapsed > expanded ? clampUnit((y - expanded) / (collapsed - expanded)) : Number(props.isCollapsed)
+  expandedRef.value.style.opacity = 1 - clampUnit((p - .28) / .42)
+  miniRef.value.style.opacity = clampUnit((p - .55) / .4)
+}
+
+function settle(collapsed, velocity = 0, immediate = false) {
+  const target = anchor(collapsed)
+  if (immediate || reducedMotion?.matches || (Math.abs(sheetY.get() - target) < .5 && !velocity)) {
+    sheetY.jump(target)
+    paint(target)
+  } else {
+    animate(sheetY, target, { type: 'spring', stiffness: 350, damping: 36,
+      velocity, restDelta: 0.4, restSpeed: 8 })
   }
 }
 
-function onTouchEnd() {
-  touchStartTarget = null
+function beginDrag(event) {
+  if (pointer || !event.isPrimary || event.button !== 0) return
+  suppressPointerClick = false
+  const handle = event.currentTarget
+  // A press during a spring takes over at its *visible* position.
+  sheetY.stop()
+  pointer = { id: event.pointerId, handle, gesture: startSheetGesture(point(event), sheetY.get()) }
+  handle.setPointerCapture(event.pointerId)
 }
 
-const height = ref(window.innerHeight)
-const onResize = () => { height.value = window.innerHeight }
-onMounted(() => window.addEventListener('resize', onResize))
-onUnmounted(() => window.removeEventListener('resize', onResize))
-const expandedY = computed(() => Math.min(265, Math.round(height.value * .31)))
-const collapsedY = computed(() => height.value - 96)
-const sheetY = computed(() => props.isCollapsed ? collapsedY.value : expandedY.value)
+function moveDrag(event) {
+  if (pointer?.id !== event.pointerId) return
+  const gesture = pointer.gesture
+  const y = moveSheetGesture(gesture, point(event), anchors.value)
+  if (gesture.axis === 'vertical') {
+    if (!dragging.value) dragging.value = true
+    sheetY.set(y)
+  }
+}
+
+function clearPointer(releaseCapture = false) {
+  const old = pointer
+  pointer = null
+  dragging.value = false
+  if (releaseCapture && old?.handle.hasPointerCapture(old.id)) old.handle.releasePointerCapture(old.id)
+}
+
+function endDrag(event) {
+  if (pointer?.id !== event.pointerId) return
+  // Account for the last pointer coordinates, or a pause before releasing.
+  moveDrag(event)
+  const result = releaseSheetGesture(pointer.gesture, props.isCollapsed, anchors.value)
+  // Let the browser release pointer capture after pointerup, so its click goes
+  // to this same handle rather than whichever control the drag ended over.
+  clearPointer()
+  suppressPointerClick = result.moved
+  if (!result.moved) {
+    // A normal click will toggle state; this also resumes the interrupted
+    // spring if the user pressed without producing a click.
+    settle(props.isCollapsed)
+  } else if (result.collapsed === props.isCollapsed) {
+    settle(props.isCollapsed, result.velocity)
+  } else {
+    const release = pendingRelease = result
+    emit(result.collapsed ? 'collapse' : 'expand')
+    // Respect the controlled prop even if a caller chooses not to accept the change.
+    nextTick(() => {
+      if (pendingRelease !== release) return
+      pendingRelease = null
+      settle(props.isCollapsed)
+    })
+  }
+}
+
+function cancelDrag(event) {
+  if (pointer?.id !== event.pointerId) return
+  suppressPointerClick = true
+  clearPointer(true)
+  settle(props.isCollapsed)
+}
+
+function clickHandle(event) {
+  // Keyboard and assistive click events have detail 0 and must remain usable.
+  if (event.detail > 0 && suppressPointerClick) {
+    suppressPointerClick = false
+    event.preventDefault()
+    return
+  }
+  emit(props.isCollapsed ? 'expand' : 'collapse')
+}
+
+watch(() => props.isCollapsed, collapsed => {
+  if (pointer) { suppressPointerClick = true; clearPointer(true) }
+  const velocity = pendingRelease?.collapsed === collapsed ? pendingRelease.velocity : 0
+  pendingRelease = null
+  settle(collapsed, velocity)
+})
+
+function snapToSize() {
+  if (pointer) { suppressPointerClick = true; clearPointer(true) }
+  pendingRelease = null
+  settle(props.isCollapsed, 0, true)
+}
+
+function measure() {
+  const nextHeight = cardRef.value?.clientHeight
+  if (nextHeight && nextHeight !== height.value) {
+    height.value = nextHeight
+    snapToSize()
+  }
+}
+
+onMounted(() => {
+  reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
+  reducedMotion.addEventListener('change', snapToSize)
+  unpaint = sheetY.on('change', paint)
+  measure()
+  paint(sheetY.get())
+  observer = new ResizeObserver(measure)
+  observer.observe(cardRef.value)
+})
+
+onUnmounted(() => {
+  clearPointer(true)
+  sheetY.stop()
+  unpaint?.()
+  observer?.disconnect()
+  reducedMotion?.removeEventListener('change', snapToSize)
+})
 
 function onBarClick(e) {
   if (!barRef.value) return
@@ -241,10 +363,12 @@ function onBarClick(e) {
   overflow: hidden;
   pointer-events: auto;
   will-change: transform;
+  --grab-height: 44px;
 }
 
 .sheet-inner {
   height: 100%;
+  padding-top: var(--grab-height);
   display: flex;
   flex-direction: column;
 }
@@ -254,36 +378,50 @@ function onBarClick(e) {
   position: absolute;
   left: 0;
   right: 0;
-  top: 0;
-  height: 96px;
-  padding: 8px 16px 16px;
+  top: var(--grab-height);
+  height: calc(var(--sheet-mini-height) - var(--grab-height));
+  padding: 0 16px 10px;
   display: flex;
   flex-direction: column;
   align-items: center;
   opacity: 0;
-  transform: translate3d(0, 12px, 0);
-  transition:
-    opacity 200ms ease,
-    transform 280ms cubic-bezier(0.22, 1, 0.36, 1);
   pointer-events: none;
 }
 
-.collapsed .collapsed-mini-player {
-  opacity: 1;
-  transform: translate3d(0, 0, 0);
-  transition-delay: 260ms;
-  pointer-events: auto;
+.collapsed .collapsed-mini-player { pointer-events: auto; }
+
+/* The same hit target stays under pointer capture and retains keyboard focus
+   when its expand/collapse action changes. */
+.sheet-grab {
+  position: absolute;
+  top: 0;
+  left: calc(50% - 56px);
+  width: 112px;
+  height: var(--grab-height);
+  z-index: 2;
+  background: transparent;
+  border: 0;
+  border-radius: 18px;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
-.mini-handle {
+.sheet-grab::after {
+  content: '';
+  position: absolute;
+  top: 13px;
+  left: 50%;
   width: 50px;
   height: 5px;
   border-radius: 999px;
-  background: #d4d4d4;
-  margin-bottom: 12px;
-  flex-shrink: 0;
-  cursor: pointer;
+  background: #aaa;
+  transform: translateX(-50%);
 }
+
+.sheet-grab:focus-visible { outline: 2px solid #17664f; outline-offset: -5px; }
+[data-dragging] .sheet-grab { cursor: grabbing; }
 
 .mini-content {
   flex: 1;
@@ -404,31 +542,19 @@ function onBarClick(e) {
 /* expanded content */
 .expanded-content {
   flex: 1;
+  max-height: calc(100% - var(--sheet-expanded-y));
   display: flex;
   flex-direction: column;
-  opacity: 1;
-  transform: translate3d(0, 0, 0);
-  filter: blur(0);
-  transition:
-    opacity 180ms ease,
-    transform 300ms cubic-bezier(0.22, 1, 0.36, 1),
-    filter 180ms ease;
-  will-change: opacity, transform, filter;
   overflow-y: auto;
   overscroll-behavior: contain;
   position: relative;
 }
 
-.collapsed .expanded-content {
-  opacity: 0;
-  transform: translate3d(0, 28px, 0);
-  filter: blur(4px);
-  pointer-events: none;
-}
+.collapsed .expanded-content { pointer-events: none; }
 
 .sheet-header {
   position: relative;
-  padding: 32px 28px 0;
+  padding: 0 28px;
   flex-shrink: 0;
 }
 
@@ -727,10 +853,11 @@ function onBarClick(e) {
   0%, 100% { height: 4px; }
   50% { height: 14px; }
 }
-.sheet-handle, .mini-handle { border: 0; cursor: pointer; }
-.sheet-handle { position: absolute; top: 0; left: calc(50% - 28px); width: 56px; height: 28px; background: transparent; }
-.sheet-handle::after { content: ''; position: absolute; inset: 12px 4px; height: 4px; border-radius: 10px; background: #d4d4d4; }
 .playback-error, .list-notice { margin: 8px 0; font-size: 13px; line-height: 1.4; }
 .playback-error { color: #923a20; }
 .list-notice { color: #666; }
+@media (prefers-reduced-motion: reduce) {
+  .mini-wave span, .playing-bar { animation: none; }
+  .mini-btn, .mini-play-btn, .round-btn, .refresh-btn, .station-item { transition: none; }
+}
 </style>

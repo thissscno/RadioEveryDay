@@ -1,6 +1,6 @@
 <template>
-  <div class="hero-section">
-    <div class="hero" :class="{ 'has-cover': !!coverUrl }">
+  <div class="hero-section" :class="{ 'hero-section--collapsed': isCollapsed }">
+    <div class="hero">
       <div v-if="coverUrl" class="cover-bg">
         <img :src="coverUrl" alt="" class="cover-bg-img" />
       </div>
@@ -34,7 +34,7 @@
         <h1 class="center-title">{{ stationName }}</h1>
         <p class="center-subtitle">{{ stationStyle }}</p>
         <div class="play-btn-wrapper">
-          <span class="ripple" v-if="isPlaying"></span>
+          <span v-if="isPlaying && isCollapsed" class="ripple" aria-hidden="true"></span>
           <button class="center-play-btn" @click="$emit('toggle-play')" :aria-label="isPlaying ? 'pause' : 'play'">
             <svg v-if="!isPlaying" width="20" height="24" viewBox="0 0 14 16" fill="currentColor">
               <path d="M2 2.1L12 8L2 13.9V2.1Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>
@@ -86,14 +86,14 @@ const waveHeights = [
 .hero {
   position: relative;
   width: 100%;
-  height: 305px;
+  /* Keep the artwork fixed behind both sheet anchors, including mid-drag. */
+  height: 100%;
   overflow: hidden;
   color: white;
   padding: 28px 28px 0;
   background:
     linear-gradient(180deg, rgba(6, 7, 10, 0.86), rgba(6, 7, 10, 0.98)),
     radial-gradient(circle at 30% 20%, rgba(117, 226, 189, 0.12), transparent 36%);
-  transition: height var(--motion-main, 560ms) var(--ease-main, cubic-bezier(0.22, 1, 0.36, 1));
 }
 
 .cover-bg {
@@ -110,20 +110,6 @@ const waveHeights = [
   filter: blur(40px) brightness(0.4) saturate(1.2);
   transform: scale(1.3);
   opacity: 0.7;
-  transition: opacity 0.6s ease;
-}
-
-.has-cover .hero::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(180deg, rgba(6, 7, 10, 0.5), rgba(6, 7, 10, 0.9));
-  z-index: 0;
-  pointer-events: none;
-}
-
-.collapsed .hero {
-  height: 100dvh;
 }
 
 .hero::before {
@@ -228,15 +214,12 @@ const waveHeights = [
   z-index: 1;
   transform: translate3d(0, 0, 0) scale(0.9);
   transition:
-    top var(--motion-main, 560ms) var(--ease-main, cubic-bezier(0.22, 1, 0.36, 1)),
     transform var(--motion-main, 560ms) var(--ease-main, cubic-bezier(0.22, 1, 0.36, 1)),
     opacity 260ms ease;
-  will-change: top, transform, opacity;
 }
 
-.collapsed .wave-bg {
-  top: 180px;
-  transform: translate3d(0, 0, 0) scale(1.05);
+.hero-section--collapsed .wave-bg {
+  transform: translate3d(0, 33px, 0) scale(1.05);
   opacity: 0.96;
 }
 
@@ -274,16 +257,16 @@ const waveHeights = [
   text-align: center;
   z-index: 2;
   opacity: 0;
+  transform: translate3d(0, 12px, 0);
   pointer-events: none;
   transition:
     opacity 240ms ease,
     transform var(--motion-main, 560ms) var(--ease-main, cubic-bezier(0.22, 1, 0.36, 1));
-  will-change: opacity, transform;
 }
 
-.collapsed .center-player {
+.hero-section--collapsed .center-player {
   opacity: 1;
-  transform: translateY(0);
+  transform: translate3d(0, 0, 0);
   pointer-events: auto;
   transition-delay: 120ms;
 }
@@ -334,12 +317,10 @@ const waveHeights = [
   transform: scale(0.82);
   transition:
     opacity 220ms ease,
-    transform var(--motion-main, 560ms) var(--ease-main, cubic-bezier(0.22, 1, 0.36, 1)),
-    box-shadow 260ms ease;
-  will-change: opacity, transform;
+    transform var(--motion-main, 560ms) var(--ease-main, cubic-bezier(0.22, 1, 0.36, 1));
 }
 
-.collapsed .center-play-btn {
+.hero-section--collapsed .center-play-btn {
   opacity: 1;
   transform: scale(1);
   transition-delay: 220ms;
@@ -388,5 +369,29 @@ const waveHeights = [
   width: 4px;
   border-radius: 8px;
   background: currentColor;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wave-bg,
+  .center-player,
+  .hero-section--collapsed .center-player,
+  .center-play-btn,
+  .hero-section--collapsed .center-play-btn {
+    transition: none;
+  }
+
+  .wave-bg span,
+  .status-dot.buffering {
+    animation: none;
+  }
+
+  .wave-bg span {
+    transform: scaleY(0.72);
+  }
+
+  .ripple {
+    display: none;
+    animation: none;
+  }
 }
 </style>
