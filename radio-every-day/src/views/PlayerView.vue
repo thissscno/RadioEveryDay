@@ -18,7 +18,7 @@
       @collapse="isCollapsed = true" @select-station="chooseStation" @refresh="refreshStations"
     >
       <template #tabs>
-        <nav v-if="!isDemo" aria-label="音乐浏览">
+        <nav aria-label="音乐浏览">
           <button v-for="([id, name]) in sections" :key="id"
             :aria-pressed="section === id" @click="section = id">{{ name }}</button>
         </nav>
@@ -34,7 +34,7 @@
           <button v-if="visibleCount < station.tracks.length" class="more" @click="visibleCount += 50">显示更多歌曲</button>
         </template>
       </section>
-      <MusicBrowser v-if="!isDemo" v-show="section === 'search'" @choose="chooseResult" />
+      <MusicBrowser v-show="section === 'search'" :demo-tracks="isDemo ? demoStation.tracks : null" @choose="chooseResult" />
       <LyricPanel v-if="!isDemo && section === 'lyrics'" :track="currentTrack" :time="currentTime" :lines="lines"
         :loading="lyricsLoading || (currentTrack?.provider !== 'netease' && resolving)"
         :error="lyricsError" @retry="loadLyrics" />
@@ -56,8 +56,9 @@ import { demoStation, nextTrackPreviews } from '../data/demoTracks.js'
 import { fetchLyrics, providerNames, resolveTrack } from '../services/musicApi.js'
 import { lyricLines } from '../utils/musicLyrics.js'
 
-const sections = [['stations', '电台'], ['queue', '队列'], ['search', '搜歌'], ['lyrics', '歌词']]
 const isDemo = useRoute().query.demo === '1'
+const sections = isDemo ? [['queue', '队列'], ['search', '搜歌']]
+  : [['stations', '电台'], ['queue', '队列'], ['search', '搜歌'], ['lyrics', '歌词']]
 const section = ref(isDemo ? 'queue' : 'stations'), isCollapsed = ref(isDemo), visibleCount = ref(50)
 const onlineStations = isDemo ? null : useNeteaseStations()
 const radio = defaultStations.map((s, i) => ({ ...s, key: 'radio:' + i }))
@@ -130,7 +131,11 @@ function chooseTrack(index) {
   if (station.value.tracks?.[index]) select(station.value, index)
 }
 function chooseResult(tracks, i) {
-  if (isDemo) return
+  if (isDemo) {
+    const index = demoStation.tracks.findIndex(track => track.id === tracks[i]?.id)
+    if (index !== -1) select(demoStation, index)
+    return
+  }
   const provider = tracks[i]?.provider
   if (!provider) return
   select({ key: 'search:' + provider, name: providerNames[provider] + ' · 搜索结果',

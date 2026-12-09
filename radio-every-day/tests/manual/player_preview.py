@@ -9,7 +9,8 @@ ORIGIN = urlsplit(URL).netloc
 
 
 def context(browser):
-    return browser.new_context(viewport={"width": 390, "height": 844}, is_mobile=True,
+    return browser.new_context(viewport={"width": int(os.environ.get("RADIO_TEST_WIDTH", 390)),
+                                         "height": int(os.environ.get("RADIO_TEST_HEIGHT", 844))}, is_mobile=True,
                                has_touch=True, reduced_motion="reduce")
 
 
@@ -52,8 +53,25 @@ with sync_playwright() as playwright:
     page.locator(".mini-controls").get_by_role("button", name="previous").tap()
     expect(page.locator("h1")).to_have_text("晴天")
     page.get_by_role("button", name="展开播放器").tap()
-    expect(page.get_by_role("button", name="搜歌")).to_have_count(0)
     expect(page.locator(".main-controls .round-btn").nth(1)).to_be_disabled()
+    page.get_by_role("button", name="搜歌").tap()
+    for name in ["网易云", "QQ 音乐", "酷狗"]:
+        expect(page.get_by_role("radio", name=name, exact=True)).to_be_visible()
+    expect(page.locator("select")).to_have_count(0)
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+    page.get_by_role("radio", name="QQ 音乐", exact=True).tap()
+    expect(page.get_by_role("radio", name="QQ 音乐", exact=True)).to_be_checked()
+    page.get_by_role("radio", name="QQ 音乐", exact=True).press("ArrowRight")
+    expect(page.get_by_role("radio", name="酷狗", exact=True)).to_be_checked()
+    query = page.get_by_role("searchbox", name="搜索关键词")
+    query.fill("周杰伦")
+    query.press("Enter")
+    expect(page.get_by_role("button", name="七里香", exact=False)).to_be_visible()
+    if os.environ.get("RADIO_SEARCH_SCREENSHOT"):
+        page.screenshot(path=os.environ["RADIO_SEARCH_SCREENSHOT"])
+    page.get_by_role("button", name="七里香", exact=False).tap()
+    expect(page.locator("h2.station-name")).to_have_text("七里香")
+    page.get_by_role("button", name="队列").tap()
     page.get_by_role("button", name="3. 十年", exact=False).tap()
     expect(page.locator("h2.station-name")).to_have_text("十年")
     expect(page.locator(".station-meta")).to_have_text("陈奕迅 · 黑.白.灰")
@@ -89,4 +107,4 @@ with sync_playwright() as playwright:
     normal.close()
     browser.close()
 
-print("PASS: demo metadata, controls and zero API/media/external requests; normal player unchanged")
+print("PASS: demo metadata, touch/keyboard source picker, silent search and zero API/media/external requests; normal player unchanged")

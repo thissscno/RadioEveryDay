@@ -257,7 +257,7 @@ const waveHeights = [
 }
 
 .hero-section--collapsed .wave-bg {
-  transform: translate3d(0, clamp(-97px, calc(54dvh - 420px), 218px), 0)
+  transform: translate3d(0, clamp(-97px, calc(72dvh - 573px), 310px), 0)
     scale(1.05, var(--collapsed-wave-scale, 1.05));
   opacity: 0.96;
 }
@@ -472,7 +472,14 @@ const waveHeights = [
 
 @media (max-height: 680px) {
   .hero { --collapsed-wave-scale: 0.62; }
+  .center-category {
+    margin-bottom: 5px;
+    padding: 3px 10px;
+    line-height: 1.2;
+  }
   .center-title { -webkit-line-clamp: 1; }
+  .center-subtitle { margin-top: 5px; }
+  .play-btn-wrapper { margin-top: 12px; }
   .up-next { padding-top: 8px; }
   .up-next li { min-height: 29px; }
 }
