@@ -56,7 +56,8 @@ import { demoStation, nextTrackPreviews } from '../data/demoTracks.js'
 import { fetchLyrics, providerNames, resolveTrack } from '../services/musicApi.js'
 import { lyricLines } from '../utils/musicLyrics.js'
 
-const isDemo = useRoute().query.demo === '1'
+const route = useRoute()
+const isDemo = import.meta.env.MODE === 'pages-preview' || route.query.demo === '1'
 const sections = isDemo ? [['queue', '队列'], ['search', '搜歌']]
   : [['stations', '电台'], ['queue', '队列'], ['search', '搜歌'], ['lyrics', '歌词']]
 const section = ref(isDemo ? 'queue' : 'stations'), isCollapsed = ref(isDemo), visibleCount = ref(50)

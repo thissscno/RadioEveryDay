@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "build:pages-preview": "vite build --mode pages-preview",
     "preview": "vite preview",
     "music:server": "node server/index.mjs",
     "test": "node --test"
