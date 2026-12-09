@@ -1,9 +1,9 @@
-// Display-only fixture: real song metadata, synthetic IDs, no media URLs.
+// Sample timelines in seconds for the silent preview, never a source of media URLs.
 const tracks = [
-  { id: 'demo-1', name: '晴天', artist: '周杰伦', album: '叶惠美' },
-  { id: 'demo-2', name: '七里香', artist: '周杰伦', album: '七里香' },
-  { id: 'demo-3', name: '十年', artist: '陈奕迅', album: '黑.白.灰' },
-  { id: 'demo-4', name: '旅行的意义', artist: '陈绮贞', album: '华丽的冒险' },
+  { id: 'demo-1', name: '晴天', artist: '周杰伦', album: '叶惠美', sampleDuration: 269 },
+  { id: 'demo-2', name: '七里香', artist: '周杰伦', album: '七里香', sampleDuration: 299 },
+  { id: 'demo-3', name: '十年', artist: '陈奕迅', album: '黑.白.灰', sampleDuration: 206 },
+  { id: 'demo-4', name: '旅行的意义', artist: '陈绮贞', album: '华丽的冒险', sampleDuration: 245 },
 ]
 
 export const demoStation = {

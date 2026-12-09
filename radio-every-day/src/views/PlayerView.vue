@@ -59,6 +59,7 @@ import PlayerCard from '../components/player/PlayerCard.vue'
 import MusicBrowser from '../components/player/MusicBrowser.vue'
 import LyricPanel from '../components/player/LyricPanel.vue'
 import { useAudioPlayer } from '../composables/useAudioPlayer.js'
+import { useDemoTransport } from '../composables/useDemoTransport.js'
 import { useNeteaseStations } from '../composables/useNeteaseStations.js'
 import { defaultStations } from '../data/stations.js'
 import { demoStation, nextTrackPreviews } from '../data/demoTracks.js'
@@ -105,12 +106,13 @@ const stationIndex = computed(() => allStations.value.findIndex(s => s.key === s
 const currentTrack = computed(() => station.value.tracks?.[trackIndex.value] || null)
 const upNext = computed(() => nextTrackPreviews(station.value.tracks, trackIndex.value))
 
-const { clear, setSource, play, pause, ready, seek, isPlaying, isBuffering, error,
-  currentTimeFormatted, durationFormatted, currentTime, progress } = useAudioPlayer(() => {
-  if (currentTrack.value) step(1)
-})
+// Only one transport exists. The public Pages build never creates a real player.
+const audio = isDemo ? null : useAudioPlayer(() => { if (currentTrack.value) step(1) })
+const demo = isDemo ? useDemoTransport(currentTrack.value?.sampleDuration ?? 0, () => step(1, true)) : null
+const { play, pause, seek, isPlaying, currentTimeFormatted, durationFormatted, currentTime, progress } = demo ?? audio
 const resolved = shallowRef(null), resolving = ref(false), playbackError = ref('')
-const busy = computed(() => resolving.value || isBuffering.value)
+const busy = computed(() => resolving.value || Boolean(audio?.isBuffering.value))
+const error = computed(() => audio?.error.value || '')
 const displayName = computed(() => resolved.value?.name || currentTrack.value?.name || station.value.name)
 const displayStyle = computed(() => currentTrack.value ? [resolved.value?.artist || currentTrack.value.artist,
   resolved.value?.album || currentTrack.value.album].filter(Boolean).join(' · ') : station.value.style)
@@ -122,22 +124,22 @@ function resetMedia() {
   resolving.value = false
   playbackError.value = ''
   resolved.value = null
-  clear()
+  audio.clear()
 }
 async function start() {
   if (isDemo) return
   touched = true
-  if (ready.value) return play()
+  if (audio.ready.value) return play()
   resetMedia()
   const track = currentTrack.value
-  if (!track) { setSource(station.value.url); return play() }
+  if (!track) { audio.setSource(station.value.url); return play() }
   const controller = mediaJob = new AbortController()
   resolving.value = true
   try {
     const info = await resolveTrack(track, controller.signal)
     if (controller.signal.aborted) return
     resolved.value = info
-    setSource(info.url)
+    audio.setSource(info.url)
     resolving.value = false
     await play()
   } catch (e) {
@@ -147,19 +149,20 @@ async function start() {
   }
 }
 function togglePlay() {
-  if (isDemo) return
   touched = true
+  if (demo) return isPlaying.value ? pause() : play()
   if (resolving.value) resetMedia()
-  else if (isPlaying.value || isBuffering.value) pause()
+  else if (isPlaying.value || audio.isBuffering.value) pause()
   else start()
 }
-function select(group, index = 0) {
+function select(group, index = 0, playDemo = true) {
   touched = true
   if (!isDemo) resetMedia()
   station.value = group
   trackIndex.value = index
   visibleCount.value = Math.max(50, index + 1)
-  if (!isDemo) start()
+  if (demo) demo.select(currentTrack.value?.sampleDuration ?? 0, playDemo)
+  else start()
 }
 function chooseStation(index) {
   const next = allStations.value[index]
@@ -181,14 +184,14 @@ function chooseResult(tracks, i) {
   select({ key: 'search:' + provider, name: providerNames[provider] + ' · 搜索结果',
     category: providerNames[provider], tracks }, i)
 }
-function step(delta) {
+function step(delta, playDemo = isPlaying.value) {
   if (currentTrack.value) {
     const n = station.value.tracks.length
-    chooseTrack((trackIndex.value + delta + n) % n)
+    select(station.value, (trackIndex.value + delta + n) % n, playDemo)
   } else {
     const n = radio.length
     const i = radio.findIndex(s => s.key === station.value.key)
-    select(radio[(i + delta + n) % n])
+    select(radio[(i + delta + n) % n], 0, playDemo)
   }
 }
 
@@ -229,7 +232,7 @@ function refreshStations() {
   onlineStations?.loadStations(true)
 }
 function seekPlayback(ratio) {
-  if (!isDemo) seek(ratio)
+  seek(ratio)
 }
 onMounted(async () => {
   syncViewport()

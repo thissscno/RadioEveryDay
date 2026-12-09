@@ -11,14 +11,14 @@
             <div class="avatar"></div>
             <div class="brand-name">Radio</div>
           </div>
-          <div class="status">
+          <div class="status" role="status" :class="{ playing: isPlaying }">
             <span class="status-dot" :class="{ active: isPlaying, buffering: isBuffering }"></span>
             <span>{{ statusText }}</span>
           </div>
         </div>
         <div class="topbar-right">
-          <div v-if="isCollapsed && !previewMode" class="time">{{ currentTimeFormatted }}</div>
-          <span v-if="previewMode" class="preview-badge" title="本页不播放音频">静音演示</span>
+          <div v-if="isCollapsed" class="time">{{ currentTimeFormatted }}</div>
+          <span v-if="previewMode" class="preview-badge" title="模拟播放动效与进度，不输出声音">静音演示</span>
         </div>
       </div>
 
@@ -26,19 +26,19 @@
         <span
           v-for="i in 29"
           :key="i"
-          :style="{ '--i': i, height: waveHeights[i - 1] + 'px' }"
+          :style="{ '--i': i, '--beat': (0.85 + (i * 7 % 11) * 0.055) + 's', height: waveHeights[i - 1] + 'px' }"
         ></span>
       </div>
 
-      <div class="center-player" :class="{ 'with-queue': nextTracks.length }" :inert="!isCollapsed">
+      <div class="center-player" :class="{ 'with-queue': nextTracks.length }" :inert="!isCollapsed" :aria-hidden="!isCollapsed">
         <div class="now-playing">
           <div v-if="stationCategory" class="center-category">{{ stationCategory }}</div>
           <h1 class="center-title">{{ stationName }}</h1>
           <p v-if="stationStyle" class="center-subtitle">{{ stationStyle }}</p>
           <div class="play-btn-wrapper">
             <span v-if="isPlaying && isCollapsed" class="ripple" aria-hidden="true"></span>
-            <button class="center-play-btn" type="button" @click="$emit('toggle-play')" :disabled="previewMode"
-              :title="previewMode ? '静音演示不播放音频' : undefined" :aria-label="isPlaying ? 'pause' : 'play'">
+            <button class="center-play-btn" type="button" @click="$emit('toggle-play')"
+              :title="previewMode ? '模拟播放，不输出声音' : undefined" :aria-label="isPlaying ? '暂停' : '播放'">
               <svg v-if="!isPlaying" width="20" height="24" viewBox="0 0 14 16" fill="currentColor">
                 <path d="M2 2.1L12 8L2 13.9V2.1Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>
               </svg>
@@ -215,6 +215,9 @@ const waveHeights = [
   background: var(--green);
 }
 
+.hero-section--preview .status:not(.playing) { color: #b1b1b1; }
+.hero-section--preview .status:not(.playing) .status-dot { background: currentColor; }
+
 .status-dot.active {
   box-shadow: 0 0 16px rgba(117, 226, 189, 0.95);
 }
@@ -272,6 +275,19 @@ const waveHeights = [
   animation: wavePulse 1.6s ease-in-out infinite;
   animation-delay: calc(var(--i) * -0.06s);
   transform-origin: bottom;
+}
+
+.hero-section--preview .wave-bg span {
+  animation-name: demoBeat;
+  animation-duration: var(--beat);
+  animation-delay: calc(var(--i) * -0.13s);
+}
+
+@keyframes demoBeat {
+  0%, 100% { transform: scaleY(.76); }
+  26% { transform: scaleY(1.04); }
+  59% { transform: scaleY(.43); }
+  79% { transform: scaleY(.88); }
 }
 
 .wave-bg.paused span {
@@ -391,12 +407,7 @@ const waveHeights = [
   transition-delay: 220ms;
 }
 
-.center-play-btn:disabled {
-  background: #e2e2e2;
-  cursor: not-allowed;
-}
-
-.center-play-btn:not(:disabled):active {
+.center-play-btn:active {
   transform: scale(0.94);
   box-shadow: 0 10px 28px rgba(0, 0, 0, 0.24);
 }
@@ -530,6 +541,7 @@ const waveHeights = [
   }
 
   .wave-bg span,
+  .hero-section--preview .wave-bg span,
   .status-dot.buffering {
     animation: none;
   }

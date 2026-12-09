@@ -4,8 +4,9 @@ import { demoStation, nextTrackPreviews } from '../src/data/demoTracks.js'
 
 test('preview fixture contains only complete display metadata and changes in a deterministic order', () => {
   const { tracks } = demoStation
-  assert.deepEqual(tracks.map(track => Object.keys(track).sort()), Array(4).fill(['album', 'artist', 'id', 'name']))
-  assert.deepEqual(tracks[0], { id: 'demo-1', name: '晴天', artist: '周杰伦', album: '叶惠美' })
+  assert.deepEqual(tracks.map(track => Object.keys(track).sort()), Array(4).fill(['album', 'artist', 'id', 'name', 'sampleDuration']))
+  assert.deepEqual(tracks[0], { id: 'demo-1', name: '晴天', artist: '周杰伦', album: '叶惠美', sampleDuration: 269 })
+  assert.ok(tracks.every(t => Number.isFinite(t.sampleDuration) && t.sampleDuration > 0))
   assert.deepEqual(nextTrackPreviews(tracks, 0).map(x => x.name), ['七里香', '十年'])
   assert.deepEqual(nextTrackPreviews(tracks, 3).map(x => x.name), ['晴天', '七里香'])
 })

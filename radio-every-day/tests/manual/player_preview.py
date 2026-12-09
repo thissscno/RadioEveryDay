@@ -1,4 +1,4 @@
-"""Discovery/intent and silent preview regression. Requires Playwright and local Vite."""
+"""Discovery/intent and silent simulated playback regression. Requires Playwright and local Vite."""
 import os
 from urllib.parse import parse_qs, urlsplit
 
@@ -49,7 +49,52 @@ def silent(browser):
     page.goto(URL + ("?demo=0" if os.environ.get("RADIO_PAGES_PREVIEW") else "?demo=1"))
     expect(page.locator(".station-name")).to_have_text("晴天")
     expect(page.locator(".preview-badge")).to_have_text("静音演示")
-    expect(page.locator(".main-controls .primary")).to_be_disabled()
+    play = page.locator(".main-controls .primary")
+    wave = page.locator(".wave-bg span").nth(10)
+    timer = page.locator(".time-row span").first
+    slider = page.get_by_role("slider", name="播放进度")
+    expect(play).to_be_enabled()
+    expect(play).to_have_accessible_name("播放")
+    expect(timer).to_have_text("0:00")
+    expect(page.locator(".time-row span").last).to_have_text("4:29")
+    page.emulate_media(reduced_motion="no-preference")
+    expect(wave).to_have_css("animation-play-state", "paused")
+    play.tap()
+    expect(play).to_have_accessible_name("暂停")
+    expect(page.locator(".topbar .status")).to_have_text("Playing")
+    expect(wave).to_have_css("animation-play-state", "running")
+    # Verify visible motion, not merely a toggled CSS class or changing timer.
+    matrix = wave.evaluate("el => getComputedStyle(el).transform")
+    page.wait_for_function("(m) => getComputedStyle(document.querySelectorAll('.wave-bg span')[10]).transform !== m", arg=matrix)
+    expect(timer).not_to_have_text("0:00")
+    play.tap()
+    expect(play).to_have_accessible_name("播放")
+    expect(wave).to_have_css("animation-play-state", "paused")
+    frozen = [timer.text_content(), wave.evaluate("el => getComputedStyle(el).transform")]
+    page.wait_for_timeout(1100)
+    assert frozen == [timer.text_content(), wave.evaluate("el => getComputedStyle(el).transform")]
+
+    # Scrub the actual touch control to the middle. Pausing and scrubbing must
+    # not silently resume playback; changing tracks keeps the same transport state.
+    slider.tap()
+    scrubbed = timer.text_content()
+    assert scrubbed.startswith("2:"), scrubbed
+    expect(play).to_have_accessible_name("播放")
+    page.get_by_role("button", name="下一首", exact=True).tap()
+    expect(page.locator(".station-name")).to_have_text("七里香")
+    expect(timer).to_have_text("0:00")
+    expect(play).to_have_accessible_name("播放")
+    play.tap()
+    page.get_by_role("button", name="上一首", exact=True).tap()
+    expect(page.locator(".station-name")).to_have_text("晴天")
+    expect(play).to_have_accessible_name("暂停")
+    expect(timer).not_to_have_text("0:00")
+    if os.environ.get("RADIO_PLAYING_SCREENSHOT"):
+        page.screenshot(path=os.environ["RADIO_PLAYING_SCREENSHOT"])
+    # Reduced motion stops artwork animation, not the timer/transport.
+    page.emulate_media(reduced_motion="reduce")
+    expect(wave).to_have_css("animation-name", "none")
+    play.tap()
     expect(page.locator(".topbar .time")).to_have_count(0)
     expect(page.get_by_role("region", name="直播电台")).to_be_visible()
     expect(page.get_by_role("region", name="精选歌单")).to_be_visible()
@@ -101,17 +146,32 @@ def silent(browser):
     expect(page.locator("h2.station-name")).to_have_text("十年")
     page.get_by_role("button", name="收起播放器").tap()
     expect(page.locator("h1")).to_have_text("十年")
-    expect(page.locator(".center-play-btn")).to_be_disabled()
+    center_button = page.locator(".center-play-btn")
+    expect(center_button).to_be_enabled()
+    expect(center_button).to_have_accessible_name("暂停")
+    expect(page.locator(".topbar .time")).to_be_visible()
+    page.emulate_media(reduced_motion="no-preference")
+    expect(page.locator(".ripple")).to_be_visible()
     expect(page.locator(".up-next .next-title")).to_have_text(["旅行的意义", "晴天"])
     expect(page.locator(".collapsed-mini-player").get_by_role("button")).to_have_count(1)
     expect(page.get_by_role("button", name="上滑找歌与切台")).to_be_visible()
-    page.locator(".center-play-btn").dispatch_event("click")
+    center_button.tap()
+    expect(center_button).to_have_accessible_name("播放")
+    expect(page.locator(".ripple")).to_have_count(0)
+    expect(wave).to_have_css("animation-play-state", "paused")
+    center_button.tap()
+    expect(page.locator(".ripple")).to_be_visible()
+    page.emulate_media(reduced_motion="reduce")
+    expect(page.locator(".ripple")).to_be_hidden()
     page.get_by_role("button", name="上滑找歌与切台").tap()
     page.get_by_role("navigation").get_by_role("button", name="电台").tap()
     page.get_by_role("region", name="直播电台").get_by_role("button").first.tap()
     expect(page.get_by_role("button", name="播放队列")).to_have_count(0)
     expect(page.get_by_role("button", name="同步歌词")).to_have_count(0)
     expect(page.get_by_role("button", name="下一个电台")).to_be_visible()
+    expect(page.get_by_role("slider", name="播放进度")).to_have_count(0)
+    expect(play).to_have_accessible_name("暂停")
+    expect(page.locator("audio, video")).to_have_count(0)
     assert page.evaluate("window.audioObjects") == 0
     assert not unexpected, unexpected
     assert not errors, errors
@@ -195,5 +255,5 @@ with sync_playwright() as playwright:
         normal(browser)
     browser.close()
 
-print("PASS: discovery tabs, compact browsing, source picker, silent search/queue/live, zero preview requests or audio"
+print("PASS: discovery tabs, compact browsing, source picker, simulated playback/seek/waves/paused/queue/live, zero preview network media/API or audio"
       + ("" if os.environ.get("RADIO_PAGES_PREVIEW") else "; IME/debounce, deduplication, stale reply and live source change"))

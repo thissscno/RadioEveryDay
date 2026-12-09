@@ -7,12 +7,12 @@
         :aria-expanded="!isCollapsed" @pointerdown="beginDrag" @pointermove="moveDrag" @pointerup="endDrag"
         @pointercancel="cancelDrag" @lostpointercapture="cancelDrag" @dragstart.prevent @click.stop="clickHandle"></button>
       <div class="sheet-inner">
-        <div ref="miniRef" class="collapsed-mini-player" :inert="!isCollapsed">
+        <div ref="miniRef" class="collapsed-mini-player" :inert="!isCollapsed" :aria-hidden="!isCollapsed">
           <button class="mini-content" type="button" @click="$emit('expand')">上滑找歌与切台
             <svg aria-hidden="true" viewBox="0 0 12 12"><path d="m2 8 4-4 4 4"/></svg>
           </button>
         </div>
-        <div ref="expandedRef" class="expanded-content" :inert="isCollapsed">
+        <div ref="expandedRef" class="expanded-content" :inert="isCollapsed" :aria-hidden="isCollapsed">
           <header class="sheet-header" :class="{compact}">
             <div class="track-copy">
               <span v-if="!compact" class="station-badge">{{ isLiveStream ? 'LIVE · ' : '' }}{{ stationCategory }}</span>
@@ -31,8 +31,8 @@
               <button v-if="!compact" type="button" class="round-btn small" @click.stop="$emit('prev')" :aria-label="isLiveStream ? '上一个电台' : '上一首'">
                 <svg aria-hidden="true" viewBox="0 0 16 16"><path d="M12 3 5 8l7 5zM4 3v10"/></svg>
               </button>
-              <button type="button" class="round-btn primary" @click.stop="$emit('toggle-play')" :disabled="previewMode"
-                :aria-label="previewMode ? '预览不播放音频' : isPlaying ? '暂停' : '播放'">
+              <button type="button" class="round-btn primary" :class="{ 'demo-playing': previewMode && isPlaying }" @click.stop="$emit('toggle-play')"
+                :title="previewMode ? '模拟播放，不输出声音' : undefined" :aria-label="isPlaying ? '暂停' : '播放'">
                 <span v-if="isBuffering" class="spinner"></span>
                 <svg v-else-if="!isPlaying" aria-hidden="true" viewBox="0 0 16 16"><path d="M4 2.5 13 8l-9 5.5z"/></svg>
                 <span v-else class="pause-icon"></span>
@@ -41,13 +41,14 @@
                 <svg aria-hidden="true" viewBox="0 0 16 16"><path d="m4 3 7 5-7 5zM12 3v10"/></svg>
               </button>
             </div>
-            <div class="progress-section" v-if="!compact && !isLiveStream && !previewMode">
+            <div class="progress-section" v-if="!compact && !isLiveStream">
               <label class="progress-label">
                 <span class="sr-only">播放进度</span>
-                <input type="range" min="0" max="1000" :value="Math.round(progress * 1000)" :style="{'--progress': (progress * 100) + '%'}" @input="$emit('seek', Number($event.target.value) / 1000)" />
+                <input type="range" min="0" max="1000" :aria-valuetext="currentTimeFormatted + ' / ' + durationFormatted" :value="Math.round(progress * 1000)" :style="{'--progress': (progress * 100) + '%'}" @input="$emit('seek', Number($event.target.value) / 1000)" />
               </label>
               <div class="time-row"><span>{{ currentTimeFormatted }}</span><span>{{ durationFormatted }}</span></div>
             </div>
+            <div v-if="compact && !isLiveStream" class="compact-progress" aria-hidden="true"><i :style="{ transform: 'scaleX(' + progress + ')' }"></i></div>
           </header>
           <p v-if="playbackError" class="playback-error" role="status">{{ playbackError }}</p>
           <slot name="tabs"/>
@@ -330,7 +331,9 @@ button:focus-visible, input:focus-visible { outline: 2px solid #353535; outline-
 .round-btn { width: 54px; height: 54px; border-radius: 50%; background: #111; color: white; }
 .round-btn svg { width: 17px; height: 17px; fill: currentColor; stroke: currentColor; stroke-width: 1.5; stroke-linejoin: round; stroke-linecap: round; }
 .round-btn.small { width: 44px; height: 44px; background: #f3f3f3; color: #333; }
-.round-btn:disabled { background: #737373; cursor: not-allowed; }
+.main-controls .primary { position: relative; }
+.sheet-header:not(.compact) .demo-playing::after { content: ""; position: absolute; inset: -2px; border: 1px solid #171717; border-radius: 50%; pointer-events: none; animation: play-ring 1.7s ease-out infinite; }
+@keyframes play-ring { from { transform: scale(.98); opacity: .38; } to { transform: scale(1.26); opacity: 0; } }
 .round-btn:active:not(:disabled) { transform: scale(.94); }
 .pause-icon { height: 14px; width: 11px; border-left: 4px solid; border-right: 4px solid; }
 .spinner { width: 17px; height: 17px; border: 2px solid #ffffff60; border-top-color: white; border-radius: 50%; animation: spin 1s linear infinite; }
@@ -344,7 +347,8 @@ button:focus-visible, input:focus-visible { outline: 2px solid #353535; outline-
 .compact .track-tools button { width: 44px; }
 .compact .round-btn { width: 44px; height: 44px; background: transparent; color: #171717; }
 .compact .round-btn.primary { background: radial-gradient(circle, #141414 0 60%, transparent 62%); color: white; }
-.compact .round-btn.primary:disabled { background: radial-gradient(circle, #737373 0 60%, transparent 62%); }
+.compact-progress { position: absolute; inset: auto 0 -1px; height: 2px; overflow: hidden; pointer-events:none; }
+.compact-progress i { display: block; height: 100%; background: #383838; transform-origin: left; }
 .compact .round-btn.small svg { width: 15px; }
 .progress-section { margin-bottom: 8px; }
 .progress-label { display: flex; align-items: center; height: 20px; }
@@ -384,5 +388,5 @@ button:focus-visible, input:focus-visible { outline: 2px solid #353535; outline-
 .station-item-info { min-width: 0; }
 .chevron { margin-left: auto; color: #777; font-size: 19px; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-@media(prefers-reduced-motion: reduce) { .spinner { animation: none; } }
+@media(prefers-reduced-motion: reduce) { .spinner { animation: none; } .sheet-header .demo-playing::after { display: none; } }
 </style>
