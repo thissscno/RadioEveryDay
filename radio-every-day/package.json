@@ -6,7 +6,9 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "music:server": "node server/index.mjs",
+    "test": "node --test"
   },
   "dependencies": {
     "@vant/auto-import-resolver": "^1.3.0",

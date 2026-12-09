@@ -17,23 +17,7 @@
         </div>
         <div class="topbar-right">
           <div class="time">{{ currentTimeFormatted }}</div>
-          <button
-            class="user-btn"
-            @click="$emit('toggle-login')"
-            :aria-label="isLoggedIn ? 'user menu' : 'login'"
-          >
-            <img
-              v-if="isLoggedIn && userAvatar"
-              :src="userAvatar"
-              alt=""
-              class="user-avatar"
-            />
-            <svg v-else width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-              <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/>
-              <circle cx="12" cy="7" r="4"/>
-            </svg>
-            <span v-if="isLoggedIn && userVip" class="vip-badge">VIP</span>
-          </button>
+
         </div>
       </div>
 
@@ -45,7 +29,7 @@
         ></span>
       </div>
 
-      <div class="center-player">
+      <div class="center-player" :inert="!isCollapsed">
         <div class="center-category">{{ stationCategory }}</div>
         <h1 class="center-title">{{ stationName }}</h1>
         <p class="center-subtitle">{{ stationStyle }}</p>
@@ -75,12 +59,10 @@ const props = defineProps({
   stationCategory: { type: String, default: '' },
   stationStyle: { type: String, default: '' },
   coverUrl: { type: String, default: '' },
-  isLoggedIn: { type: Boolean, default: false },
-  userAvatar: { type: String, default: '' },
-  userVip: { type: Boolean, default: false },
+
 })
 
-defineEmits(['toggle-play', 'toggle-login'])
+defineEmits(['toggle-play'])
 
 const statusText = computed(() => {
   if (props.isBuffering) return 'Buffering...'
@@ -167,47 +149,6 @@ const waveHeights = [
   display: flex;
   align-items: center;
   gap: 12px;
-}
-
-.user-btn {
-  width: 36px;
-  height: 36px;
-  border-radius: 50%;
-  border: 1px solid rgba(255,255,255,0.2);
-  background: rgba(255,255,255,0.08);
-  color: rgba(255,255,255,0.7);
-  display: grid;
-  place-items: center;
-  cursor: pointer;
-  position: relative;
-  overflow: visible;
-  transition: background 0.15s;
-}
-
-.user-btn:active {
-  background: rgba(255,255,255,0.15);
-}
-
-.user-avatar {
-  width: 100%;
-  height: 100%;
-  border-radius: 50%;
-  object-fit: cover;
-}
-
-.vip-badge {
-  position: absolute;
-  bottom: -4px;
-  right: -6px;
-  padding: 1px 5px;
-  border-radius: 6px;
-  background: linear-gradient(135deg, #f0ad4e, #e8a020);
-  color: #fff;
-  font-size: 9px;
-  font-weight: 800;
-  letter-spacing: 0.5px;
-  line-height: 1.3;
-  box-shadow: 0 2px 6px rgba(0,0,0,0.3);
 }
 
 .brand {

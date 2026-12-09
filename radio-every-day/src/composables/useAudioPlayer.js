@@ -1,170 +1,103 @@
 import { ref, computed, onUnmounted } from 'vue'
 
-export function useAudioPlayer() {
-  const audio = ref(null)
-  const isPlaying = ref(false)
-  const currentTime = ref(0)
-  const duration = ref(0)
-  const buffered = ref(0)
-  const isBuffering = ref(false)
-  const hasError = ref(false)
+function formatTime(seconds) {
+  if (!Number.isFinite(seconds)) return '0:00'
+  return `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`
+}
 
-  const isLiveStream = computed(() => {
-    return duration.value === 0 || !isFinite(duration.value)
-  })
+export function useAudioPlayer(onEnded) {
+  let audio, request = 0, wantsPlay = false
+  const isPlaying = ref(false), isBuffering = ref(false), error = ref('')
+  const ready = ref(false), currentTime = ref(0), duration = ref(0)
 
-  const progress = computed(() => {
-    if (isLiveStream.value) return 0
-    if (duration.value === 0) return 0
-    return currentTime.value / duration.value
-  })
-
-  const currentTimeFormatted = computed(() => formatTime(currentTime.value))
-  const durationFormatted = computed(() =>
-    isLiveStream.value ? 'Live' : formatTime(duration.value)
-  )
-
-  function formatTime(seconds) {
-    if (!seconds || isNaN(seconds) || !isFinite(seconds)) return '0:00'
-    const m = Math.floor(seconds / 60)
-    const s = Math.floor(seconds % 60)
-    return `${m}:${s.toString().padStart(2, '0')}`
-  }
-
-  function removeListeners() {
-    if (audio.value) {
-      audio.value.removeEventListener('timeupdate', onTimeUpdate)
-      audio.value.removeEventListener('loadedmetadata', onLoadedMetadata)
-      audio.value.removeEventListener('ended', onEnded)
-      audio.value.removeEventListener('progress', onProgress)
-      audio.value.removeEventListener('playing', onPlaying)
-      audio.value.removeEventListener('waiting', onWaiting)
-      audio.value.removeEventListener('error', onError)
+  function ensureAudio() {
+    if (audio) return audio
+    // Keep a single media element across songs for mobile playback permissions.
+    // No crossOrigin: simple playback doesn't require CORS-enabled media servers.
+    const a = audio = new Audio()
+    a.preload = 'none'
+    a.onplaying = () => {
+      if (wantsPlay && !a.paused) {
+        isPlaying.value = true
+        isBuffering.value = false
+        error.value = ''
+      }
     }
-  }
-
-  function init(src) {
-    destroy()
-    hasError.value = false
-    isBuffering.value = true
-
-    audio.value = new Audio(src)
-    audio.value.crossOrigin = 'anonymous'
-    audio.value.preload = 'auto'
-
-    audio.value.addEventListener('timeupdate', onTimeUpdate)
-    audio.value.addEventListener('loadedmetadata', onLoadedMetadata)
-    audio.value.addEventListener('ended', onEnded)
-    audio.value.addEventListener('progress', onProgress)
-    audio.value.addEventListener('playing', onPlaying)
-    audio.value.addEventListener('waiting', onWaiting)
-    audio.value.addEventListener('error', onError)
-
-    currentTime.value = 0
-    duration.value = 0
-    buffered.value = 0
-    isPlaying.value = false
-  }
-
-  function destroy() {
-    if (audio.value) {
-      audio.value.pause()
-      removeListeners()
-      audio.value.src = ''
-      audio.value = null
+    a.onwaiting = () => { if (wantsPlay && !a.paused) isBuffering.value = true }
+    a.onpause = () => { if (a.paused) isPlaying.value = false }
+    a.ontimeupdate = () => { currentTime.value = a.currentTime || 0 }
+    a.ondurationchange = a.onloadedmetadata = () => { duration.value = a.duration || 0 }
+    a.onended = () => {
+      if (!a.ended || !wantsPlay) return
+      wantsPlay = false
+      isPlaying.value = isBuffering.value = false
+      onEnded?.()
     }
-    isPlaying.value = false
-    isBuffering.value = false
-    hasError.value = false
-  }
-
-  function onTimeUpdate() {
-    currentTime.value = audio.value.currentTime
-  }
-
-  function onLoadedMetadata() {
-    const d = audio.value.duration
-    duration.value = isFinite(d) ? d : 0
-    isBuffering.value = false
-    hasError.value = false
-  }
-
-  function onEnded() {
-    isPlaying.value = false
-  }
-
-  function onProgress() {
-    if (audio.value.buffered.length > 0) {
-      buffered.value = audio.value.buffered.end(audio.value.buffered.length - 1)
+    a.onerror = () => {
+      if (!ready.value || !a.error) return
+      wantsPlay = false
+      ready.value = isPlaying.value = isBuffering.value = false
+      error.value = '无法播放此音源，请重试或切换下一首。'
     }
-  }
-
-  function onPlaying() {
-    isBuffering.value = false
-    hasError.value = false
-  }
-
-  function onWaiting() {
-    isBuffering.value = true
-  }
-
-  function onError() {
-    hasError.value = true
-    isBuffering.value = false
-    isPlaying.value = false
-  }
-
-  function play() {
-    if (audio.value) {
-      audio.value.play().catch(() => {})
-    }
-    isPlaying.value = true
+    return a
   }
 
   function pause() {
-    if (audio.value) {
-      audio.value.pause()
+    request++
+    wantsPlay = false
+    audio?.pause()
+    isPlaying.value = isBuffering.value = false
+  }
+  function clear() {
+    pause()
+    ready.value = false
+    error.value = ''
+    currentTime.value = duration.value = 0
+    if (audio?.hasAttribute('src')) {
+      audio.removeAttribute('src')
+      audio.load()
     }
-    isPlaying.value = false
   }
-
-  function togglePlay() {
-    isPlaying.value ? pause() : play()
+  function setSource(src) {
+    clear()
+    ensureAudio().src = src
+    ready.value = true
   }
-
+  async function play() {
+    if (!audio || !ready.value) return
+    const ticket = ++request
+    wantsPlay = true
+    error.value = ''
+    isBuffering.value = true
+    try {
+      await audio.play()
+      if (ticket === request && !audio.paused) {
+        isPlaying.value = true
+        isBuffering.value = false
+      }
+    } catch (err) {
+      if (ticket !== request) return
+      wantsPlay = false
+      isPlaying.value = isBuffering.value = false
+      if (err.name === 'NotAllowedError') {
+        // Preserve the loaded URL: next tap calls play() synchronously.
+        error.value = '浏览器需要你再点一次播放。'
+      } else {
+        ready.value = false
+        error.value = '播放失败，请重试或切换下一首。'
+      }
+    }
+  }
   function seek(ratio) {
-    if (audio.value && duration.value && isFinite(duration.value)) {
-      audio.value.currentTime = ratio * duration.value
+    if (audio && Number.isFinite(duration.value) && duration.value > 0) {
+      audio.currentTime = Math.max(0, Math.min(1, ratio)) * duration.value
     }
   }
-
-  function seekToTime(time) {
-    if (audio.value) {
-      audio.value.currentTime = time
-    }
-  }
-
-  onUnmounted(() => {
-    destroy()
-  })
-
+  onUnmounted(() => { clear(); audio = null })
   return {
-    isPlaying,
-    currentTime,
-    duration,
-    buffered,
-    progress,
-    currentTimeFormatted,
-    durationFormatted,
-    isLiveStream,
-    isBuffering,
-    hasError,
-    init,
-    destroy,
-    play,
-    pause,
-    togglePlay,
-    seek,
-    seekToTime,
+    isPlaying, isBuffering, error, ready, currentTime, duration, clear, setSource, play, pause, seek,
+    progress: computed(() => duration.value > 0 && Number.isFinite(duration.value) ? currentTime.value / duration.value : 0),
+    currentTimeFormatted: computed(() => formatTime(currentTime.value)),
+    durationFormatted: computed(() => formatTime(duration.value)),
   }
 }

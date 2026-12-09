@@ -1,202 +1,193 @@
 <template>
   <div class="player-view" :class="{ collapsed: isCollapsed }">
     <HeroSection
-      :is-playing="isPlaying"
-      :is-buffering="isBuffering"
-      :current-time-formatted="currentTimeFormatted"
-      :is-collapsed="isCollapsed"
-      :station-name="currentStation.name"
-      :station-category="currentStation.category"
-      :station-style="currentStation.style"
-      :cover-url="currentStation.coverUrl"
-      :is-logged-in="isLoggedIn"
-      :user-avatar="user?.avatarUrl || ''"
-      :user-vip="user?.vipType > 0"
-      @toggle-login="handleToggleLogin"
+      :is-playing="isPlaying" :is-buffering="busy" :current-time-formatted="currentTimeFormatted"
+      :is-collapsed="isCollapsed" :station-name="displayName" :station-category="station.category"
+      :station-style="displayStyle" :cover-url="cover" @toggle-play="togglePlay"
     />
-
     <PlayerCard
-      :station-name="currentStation.name"
-      :station-category="currentStation.category"
-      :station-style="currentStation.style"
-      :station-scene="currentStation.scene"
-      :is-playing="isPlaying"
-      :is-buffering="isBuffering"
-      :is-live-stream="isLiveStream"
-      :progress="progress"
-      :current-time="currentTime"
-      :current-time-formatted="currentTimeFormatted"
-      :duration-formatted="durationFormatted"
-      :is-collapsed="isCollapsed"
-      :current-index="currentIndex"
-      :total-stations="allStations.length"
-      :stations="allStations"
-      :is-loading="stationsLoading"
-      @toggle-play="togglePlay"
-      @seek="seek"
-      @prev="prevStation"
-      @next="nextStation"
-      @expand="expand"
-      @collapse="collapse"
-      @select-station="selectStation"
-      @refresh="handleRefresh"
-    />
-
-    <div v-if="stationsLoading" class="loading-overlay">
-      <div class="loading-spinner"></div>
-      <div class="loading-text">Loading stations...</div>
-    </div>
+      :station-name="displayName" :station-category="station.category" :station-style="displayStyle"
+      :station-scene="currentTrack ? station.name : station.scene"
+      :is-playing="isPlaying" :is-buffering="busy" :is-live-stream="!currentTrack"
+      :progress="progress" :current-time="currentTime" :current-time-formatted="currentTimeFormatted"
+      :duration-formatted="durationFormatted" :is-collapsed="isCollapsed"
+      :current-index="stationIndex" :total-stations="allStations.length" :stations="allStations"
+      :is-loading="stationsLoading" :notice="notice" :section="section" :playback-error="error || playbackError"
+      @toggle-play="togglePlay" @seek="seek" @prev="step(-1)" @next="step(1)" @expand="isCollapsed = false"
+      @collapse="isCollapsed = true" @select-station="chooseStation" @refresh="loadStations(true)"
+    >
+      <template #tabs>
+        <nav aria-label="音乐浏览">
+          <button v-for="([id, name]) in sections" :key="id"
+            :aria-pressed="section === id" @click="section = id">{{ name }}</button>
+        </nav>
+      </template>
+      <section v-if="section === 'queue'" aria-label="播放队列">
+        <p v-if="!currentTrack" class="queue-note">当前是直播电台。选择一个歌单或搜索歌曲即可查看播放队列。</p>
+        <template v-else>
+          <p class="queue-note">{{ station.name }} · 第 {{ trackIndex + 1 }} / {{ station.tracks.length }} 首</p>
+          <button v-for="(track, i) in station.tracks.slice(0, visibleCount)" :key="track.id + ':' + i"
+            class="queue-item" :aria-current="trackIndex === i ? 'true' : undefined" @click="chooseTrack(i)">
+            <span>{{ i + 1 }}. {{ track.name }}</span><small>{{ track.artist }}</small>
+          </button>
+          <button v-if="visibleCount < station.tracks.length" class="more" @click="visibleCount += 50">显示更多歌曲</button>
+        </template>
+      </section>
+      <MusicBrowser v-show="section === 'search'" @choose="chooseResult" />
+      <LyricPanel v-if="section === 'lyrics'" :track="currentTrack" :time="currentTime" :lines="lines"
+        :loading="lyricsLoading || (currentTrack?.provider !== 'netease' && resolving)"
+        :error="lyricsError" @retry="loadLyrics" />
+    </PlayerCard>
   </div>
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue'
-import { useRouter } from 'vue-router'
+import { computed, ref, shallowRef, watch, onMounted, onUnmounted } from 'vue'
 import HeroSection from '../components/player/HeroSection.vue'
 import PlayerCard from '../components/player/PlayerCard.vue'
-import { useAudioPlayer } from '../composables/useAudioPlayer'
-import { useNeteaseStations } from '../composables/useNeteaseStations'
-import { useNeteaseAuth } from '../composables/useNeteaseAuth'
-import { defaultStations } from '../data/stations'
+import MusicBrowser from '../components/player/MusicBrowser.vue'
+import LyricPanel from '../components/player/LyricPanel.vue'
+import { useAudioPlayer } from '../composables/useAudioPlayer.js'
+import { useNeteaseStations } from '../composables/useNeteaseStations.js'
+import { defaultStations } from '../data/stations.js'
+import { fetchLyrics, providerNames, resolveTrack } from '../services/musicApi.js'
+import { lyricLines } from '../utils/musicLyrics.js'
 
-const router = useRouter()
-const { user, isLoggedIn, doLogout, checkLogin } = useNeteaseAuth()
+const sections = [['stations', '电台'], ['queue', '队列'], ['search', '搜歌'], ['lyrics', '歌词']]
+const section = ref('stations'), isCollapsed = ref(false), visibleCount = ref(50)
+const { stations, isLoading: stationsLoading, notice, loadStations } = useNeteaseStations()
+const radio = defaultStations.map((s, i) => ({ ...s, key: 'radio:' + i }))
+const allStations = computed(() => [...stations.value, ...radio])
+const station = shallowRef(allStations.value[0]), trackIndex = ref(0)
+const stationIndex = computed(() => allStations.value.findIndex(s => s.key === station.value.key))
+const currentTrack = computed(() => station.value.tracks?.[trackIndex.value] || null)
 
-const {
-  isPlaying,
-  currentTime,
-  progress,
-  currentTimeFormatted,
-  durationFormatted,
-  isLiveStream,
-  isBuffering,
-  init,
-  play,
-  togglePlay,
-  seek,
-} = useAudioPlayer()
-
-const {
-  stations: neteaseStations,
-  isLoading: stationsLoading,
-  loadStations,
-  refresh,
-} = useNeteaseStations()
-
-const isCollapsed = ref(false)
-const currentIndex = ref(0)
-
-const allStations = computed(() => {
-  if (neteaseStations.value.length > 0) return neteaseStations.value
-  return defaultStations
+const { clear, setSource, play, pause, ready, seek, isPlaying, isBuffering, error,
+  currentTimeFormatted, durationFormatted, currentTime, progress } = useAudioPlayer(() => {
+  if (currentTrack.value) step(1)
 })
-
-const currentStation = computed(() => allStations.value[currentIndex.value] || defaultStations[0])
-
-function playStation(index) {
-  if (index < 0 || index >= allStations.value.length) return
-  currentIndex.value = index
-  const station = allStations.value[index]
-  if (station.url) {
-    init(station.url)
-    play()
+const resolved = shallowRef(null), resolving = ref(false), playbackError = ref('')
+const busy = computed(() => resolving.value || isBuffering.value)
+const displayName = computed(() => resolved.value?.name || currentTrack.value?.name || station.value.name)
+const displayStyle = computed(() => currentTrack.value ? [resolved.value?.artist || currentTrack.value.artist,
+  resolved.value?.album || currentTrack.value.album].filter(Boolean).join(' · ') : station.value.style)
+const cover = computed(() => resolved.value?.coverUrl || currentTrack.value?.coverUrl || station.value.coverUrl || '')
+let mediaJob, touched = false
+function resetMedia() {
+  mediaJob?.abort()
+  mediaJob = null
+  resolving.value = false
+  playbackError.value = ''
+  resolved.value = null
+  clear()
+}
+async function start() {
+  touched = true
+  if (ready.value) return play()
+  resetMedia()
+  const track = currentTrack.value
+  if (!track) { setSource(station.value.url); return play() }
+  const controller = mediaJob = new AbortController()
+  resolving.value = true
+  try {
+    const info = await resolveTrack(track, controller.signal)
+    if (controller.signal.aborted) return
+    resolved.value = info
+    setSource(info.url)
+    resolving.value = false
+    await play()
+  } catch (e) {
+    if (!controller.signal.aborted) playbackError.value = e.message || '歌曲暂不可播放。'
+  } finally {
+    if (mediaJob === controller) resolving.value = false
   }
 }
-
-function nextStation() {
-  const next = (currentIndex.value + 1) % allStations.value.length
-  playStation(next)
+function togglePlay() {
+  touched = true
+  if (resolving.value) resetMedia()
+  else if (isPlaying.value || isBuffering.value) pause()
+  else start()
 }
-
-function prevStation() {
-  const prev = (currentIndex.value - 1 + allStations.value.length) % allStations.value.length
-  playStation(prev)
+function select(group, index = 0) {
+  touched = true
+  resetMedia()
+  station.value = group
+  trackIndex.value = index
+  visibleCount.value = Math.max(50, index + 1)
+  start()
 }
-
-function selectStation(index) {
-  playStation(index)
+function chooseStation(index) {
+  if (allStations.value[index]) select(allStations.value[index])
 }
-
-async function handleRefresh() {
-  await refresh()
-  currentIndex.value = 0
-  if (allStations.value.length > 0) {
-    playStation(0)
-  }
+function chooseTrack(index) {
+  if (station.value.tracks?.[index]) select(station.value, index)
 }
-
-function handleToggleLogin() {
-  if (isLoggedIn.value) {
-    doLogout()
-    handleRefresh()
+function chooseResult(tracks, i) {
+  const provider = tracks[i]?.provider
+  if (!provider) return
+  select({ key: 'search:' + provider, name: providerNames[provider] + ' · 搜索结果',
+    category: providerNames[provider], tracks }, i)
+}
+function step(delta) {
+  if (currentTrack.value) {
+    const n = station.value.tracks.length
+    chooseTrack((trackIndex.value + delta + n) % n)
   } else {
-    router.push('/login')
+    const n = radio.length
+    const i = radio.findIndex(s => s.key === station.value.key)
+    select(radio[(i + delta + n) % n])
   }
 }
 
-onMounted(async () => {
-  checkLogin()
-  await loadStations()
-  if (allStations.value.length > 0) {
-    playStation(0)
+const lines = shallowRef([]), lyricsLoading = ref(false), lyricsError = ref('')
+let lyricJob, lyricTrack
+async function loadLyrics() {
+  lyricJob?.abort()
+  lyricJob = null
+  lines.value = []
+  lyricsError.value = ''
+  lyricsLoading.value = false
+  lyricTrack = null
+  const track = currentTrack.value
+  if (!track || section.value !== 'lyrics') return
+  if (track.provider !== 'netease') {
+    lines.value = lyricLines({ lrc: resolved.value?.lrc })
+    return
   }
+  lyricTrack = track
+  const controller = lyricJob = new AbortController()
+  lyricsLoading.value = true
+  try {
+    const data = await fetchLyrics(track.id, controller.signal)
+    if (!controller.signal.aborted) lines.value = lyricLines(data)
+  } catch {
+    if (!controller.signal.aborted) lyricsError.value = '歌词加载失败。'
+  } finally {
+    if (lyricJob === controller) lyricsLoading.value = false
+  }
+}
+watch([section, currentTrack, resolved], () => {
+  // Getting the NetEase playback URL doesn't invalidate its independent lyric request.
+  if (section.value === 'lyrics' && lyricTrack && lyricTrack === currentTrack.value) return
+  loadLyrics()
 })
-
-function expand() {
-  isCollapsed.value = false
-}
-
-function collapse() {
-  isCollapsed.value = true
-}
-
-defineExpose({ expand, collapse })
+onMounted(async () => {
+  await loadStations()
+  if (!touched) station.value = allStations.value[0]
+})
+onUnmounted(() => { mediaJob?.abort(); lyricJob?.abort() })
 </script>
 
 <style scoped>
-.player-view {
-  --motion-main: 560ms;
-  --ease-main: cubic-bezier(0.22, 1, 0.36, 1);
-  --sheet-expanded-y: 300px;
-  --sheet-collapsed-y: calc(100dvh - 122px);
-
-  height: 100vh;
-  height: 100dvh;
-  max-width: 430px;
-  margin: 0 auto;
-  overflow: hidden;
-  position: relative;
-  background: #090a0e;
-  color: #fff;
-}
-
-.loading-overlay {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 16px;
-  background: rgba(9, 10, 14, 0.85);
-  z-index: 100;
-}
-
-.loading-spinner {
-  width: 32px;
-  height: 32px;
-  border: 3px solid rgba(255, 255, 255, 0.15);
-  border-top-color: rgba(255, 255, 255, 0.7);
-  border-radius: 50%;
-  animation: spin 0.8s linear infinite;
-}
-
-@keyframes spin {
-  to { transform: rotate(360deg); }
-}
-
-.loading-text {
-  font-size: 14px;
-  color: rgba(255, 255, 255, 0.5);
-}
+.player-view { --motion-main: 560ms; --ease-main: cubic-bezier(.22,1,.36,1);
+  height: 100vh; height: 100dvh; max-width: 430px; margin: 0 auto; overflow: hidden; position: relative; background: #090a0e; color: #fff; }
+nav { position: sticky; top: 0; z-index: 1; display: flex; gap: 4px; padding: 10px 0; background: white; }
+nav button, .more { font: inherit; font-size: 14px; border: 0; cursor: pointer; padding: 7px 0; border-radius: 10px; background: #f3f3f3; color: #4b4b4b; }
+nav button { flex: 1; }
+nav button[aria-pressed=true] { background: #17201e; color: white; }
+.queue-note { color: #666; font-size: 13px; margin: 10px 0; }
+.queue-item { width: 100%; display: grid; gap: 4px; font: inherit; text-align: left; border: 0; border-bottom: 1px solid #eee; padding: 10px 0; background: transparent; color: #222; cursor: pointer; }
+.queue-item[aria-current=true] { color: #12644e; font-weight: 600; }
+.queue-item small { color: #666; }
+.more { width: 100%; margin: 8px 0; }
 </style>

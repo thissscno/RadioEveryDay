@@ -1,113 +1,59 @@
-import { ref, readonly } from 'vue'
-import { fetchPlaylistTracks } from '../services/neteaseApi'
-import { neteaseSources } from '../data/neteaseSources'
-import { defaultStations } from '../data/stations'
+import { shallowRef, ref, onUnmounted } from 'vue'
+import { fetchPlaylist } from '../services/musicApi.js'
+import { neteaseSources } from '../data/neteaseSources.js'
 
-const CACHE_KEY = 'netease_stations_cache'
-const CACHE_TTL = 24 * 60 * 60 * 1000 // 24 hours
-
-const stations = ref([])
-const isLoading = ref(false)
-const error = ref(null)
-
-function loadCache() {
+// Separate schema: legacy cache entries include expiring audio URLs.
+const CACHE = 'radio_playlist_metadata_v2'
+const TTL = 24 * 60 * 60 * 1000
+function cached() {
   try {
-    const raw = localStorage.getItem(CACHE_KEY)
-    if (!raw) return null
-    const cache = JSON.parse(raw)
-    if (Date.now() - cache.timestamp > CACHE_TTL) return null
-    return cache.stations
-  } catch {
-    return null
-  }
+    const value = JSON.parse(localStorage.getItem(CACHE))
+    if (!value || Date.now() - value.at > TTL || !Array.isArray(value.lists)) return []
+    return neteaseSources.flatMap(source => {
+      const tracks = value.lists.find(s => s.id === source.id)?.tracks
+      return Array.isArray(tracks) && tracks.length && tracks.every(t => t?.provider === 'netease' && t.id && t.name)
+        ? [station(source, tracks)] : []
+    })
+  } catch { return [] }
 }
-
-function saveCache(stationList) {
-  try {
-    localStorage.setItem(CACHE_KEY, JSON.stringify({
-      timestamp: Date.now(),
-      stations: stationList,
-    }))
-  } catch {
-    // ignore quota errors
-  }
-}
-
-async function fetchFromNetease() {
-  const allStations = []
-
-  for (const source of neteaseSources) {
-    try {
-      const tracks = await fetchPlaylistTracks(source.id)
-      if (!tracks.length) continue
-
-      // Pick first track from each playlist as a "station"
-      // The playlist itself acts as a station with one representative track
-      const representative = tracks[0]
-      allStations.push({
-        name: source.name,
-        category: source.category,
-        url: representative.url,
-        style: source.style,
-        scene: source.scene,
-        coverUrl: representative.coverUrl || '',
-        artist: representative.artist || '',
-        album: representative.album || '',
-        // Store all tracks for potential future "play all" feature
-        tracks: tracks,
-        sourceId: source.id,
-        isNetease: true,
-      })
-    } catch (err) {
-      console.warn(`Failed to fetch playlist ${source.name} (${source.id}):`, err.message)
-    }
-  }
-
-  return allStations
+function station(source, tracks) {
+  return { ...source, key: 'playlist:' + source.id, tracks, coverUrl: tracks[0].coverUrl }
 }
 
 export function useNeteaseStations() {
-  async function loadStations() {
-    if (isLoading.value) return
+  const stations = shallowRef(cached())
+  const isLoading = ref(false)
+  const notice = ref('')
+  let controller
+  async function loadStations(force = false) {
+    if (isLoading.value || (!force && stations.value.length)) return
+    controller = new AbortController()
     isLoading.value = true
-    error.value = null
-
-    // Try cache first
-    const cached = loadCache()
-    if (cached && cached.length > 0) {
-      stations.value = cached
-      isLoading.value = false
-      return
-    }
-
+    notice.value = ''
     try {
-      const fetched = await fetchFromNetease()
-      if (fetched.length > 0) {
-        stations.value = fetched
-        saveCache(fetched)
+      // Fail one playlist independently of the rest; do not resolve ANY audio URLs here.
+      const lists = await Promise.all(neteaseSources.map(async source => {
+        try {
+          const tracks = await fetchPlaylist(source.id, controller.signal)
+          return tracks.length ? station(source, tracks) : null
+        } catch { return null }
+      }))
+      if (controller.signal.aborted) return
+      const available = lists.filter(Boolean)
+      if (available.length) {
+        stations.value = available
+        if (available.length < lists.length) notice.value = '部分歌单暂不可用，仍可选择其他歌单或内置电台。'
+        // Don't hide missing playlists behind a full-day cache after a partial outage.
+        try {
+          if (available.length === lists.length) {
+            localStorage.setItem(CACHE, JSON.stringify({ at: Date.now(), lists: available.map(({ id, tracks }) => ({ id, tracks })) }))
+          } else localStorage.removeItem(CACHE)
+        } catch { /* Storage is optional. */ }
       } else {
-        stations.value = defaultStations
-        error.value = 'No stations fetched from NetEase, using defaults'
+        notice.value = stations.value.length ? '歌单刷新失败，保留原列表。' : '在线歌单暂不可用，可收听下方内置电台。'
       }
-    } catch (err) {
-      console.error('NetEase API unavailable:', err.message)
-      stations.value = defaultStations
-      error.value = 'NetEase API unavailable, using fallback stations'
-    } finally {
-      isLoading.value = false
-    }
+    } finally { isLoading.value = false }
   }
-
-  async function refresh() {
-    localStorage.removeItem(CACHE_KEY)
-    await loadStations()
-  }
-
-  return {
-    stations: readonly(stations),
-    isLoading: readonly(isLoading),
-    error: readonly(error),
-    loadStations,
-    refresh,
-  }
+  onUnmounted(() => controller?.abort())
+  return { stations, isLoading, notice, loadStations }
 }

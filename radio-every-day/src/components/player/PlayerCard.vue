@@ -11,8 +11,8 @@
     >
       <div class="sheet-inner">
         <!-- collapsed mini-player -->
-        <div class="collapsed-mini-player">
-          <div class="mini-handle" @click.stop="$emit('expand')"></div>
+        <div class="collapsed-mini-player" :inert="!isCollapsed">
+          <button class="mini-handle" aria-label="展开播放器" @click.stop="$emit('expand')"></button>
           <div class="mini-content" @click.stop="$emit('expand')">
             <div class="mini-info">
               <div class="mini-station-name">{{ stationName }}</div>
@@ -51,12 +51,14 @@
         </div>
 
         <!-- expanded content -->
-        <div class="expanded-content">
+        <div class="expanded-content" :inert="isCollapsed" :style="{ maxHeight: 'calc(100dvh - ' + expandedY + 'px)' }">
           <div class="sheet-header">
+            <button class="sheet-handle" aria-label="收起播放器" @click="$emit('collapse')"></button>
             <div class="station-badge">{{ stationCategory }}</div>
             <h2 class="station-name">{{ stationName }}</h2>
             <div class="station-meta">{{ stationStyle }}</div>
             <div class="station-scene" v-if="stationScene">{{ stationScene }}</div>
+            <p v-if="playbackError" class="playback-error" role="status">{{ playbackError }}</p>
 
             <div class="main-controls">
               <button class="round-btn small" @click.stop="$emit('prev')" aria-label="previous">
@@ -94,10 +96,12 @@
           </div>
 
           <div class="station-list-section">
+            <slot name="tabs" />
+            <template v-if="section === 'stations'">
             <div class="list-header">
-              <span class="list-title">Stations</span>
+              <span class="list-title">电台列表</span>
               <div class="list-actions">
-                <span class="list-count">{{ currentIndex + 1 }} / {{ totalStations }}</span>
+                <span class="list-count">{{ totalStations }} 个电台</span>
                 <button class="refresh-btn" @click.stop="$emit('refresh')" :disabled="isLoading" aria-label="refresh">
                   <svg :class="{ spinning: isLoading }" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
                     <path d="M21 2v6h-6"/><path d="M3 12a9 9 0 0 1 15-6.7L21 8"/>
@@ -106,10 +110,11 @@
                 </button>
               </div>
             </div>
+            <p v-if="notice || isLoading" class="list-notice" role="status">{{ isLoading ? '正在更新在线歌单…' : notice }}</p>
             <div class="station-list">
-              <div
+              <button
                 v-for="(station, index) in stations"
-                :key="station.name + index"
+                :key="station.key"
                 class="station-item"
                 :class="{ active: index === currentIndex }"
                 @click="$emit('select-station', index)"
@@ -117,7 +122,7 @@
                 <img
                   v-if="station.coverUrl"
                   :src="station.coverUrl"
-                  :alt="station.name"
+                  alt=""
                   class="station-item-cover"
                   loading="lazy"
                 />
@@ -125,15 +130,16 @@
                 <div class="station-item-info">
                   <div class="station-item-name">{{ station.name }}</div>
                   <div class="station-item-style">
-                    <span v-if="station.artist">{{ station.artist }}</span>
-                    <span v-else>{{ station.style }}</span>
+                    <span>{{ station.tracks ? '网易云歌单 · ' + station.tracks.length + ' 首' : '直播电台 · ' + station.style }}</span>
                   </div>
                 </div>
                 <div class="station-item-playing" v-if="index === currentIndex && isPlaying">
                   <span v-for="i in 3" :key="i" class="playing-bar" :style="{ '--i': i }"></span>
                 </div>
-              </div>
+              </button>
             </div>
+            </template>
+            <slot />
           </div>
         </div>
       </div>
@@ -142,10 +148,13 @@
 </template>
 
 <script setup>
-import { ref, computed } from 'vue'
+import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { Motion } from 'motion-v'
 
 const props = defineProps({
+  section: { type: String, default: 'stations' },
+  notice: String,
+  playbackError: String,
   stationName: { type: String, default: '' },
   stationCategory: { type: String, default: '' },
   stationStyle: { type: String, default: '' },
@@ -182,7 +191,7 @@ function onTouchStart(e) {
 }
 
 function onTouchMove(e) {
-  if (touchStartTarget && touchStartTarget.closest('button')) return
+  if (touchStartTarget?.closest('button, input, select, .station-list-section')) return
   const dy = e.touches[0].clientY - touchStartY
   if (dy > 80 && !props.isCollapsed) {
     emit('collapse')
@@ -195,15 +204,13 @@ function onTouchEnd() {
   touchStartTarget = null
 }
 
-const expandedY = 265
-const collapsedY = computed(() => {
-  if (typeof window !== 'undefined') {
-    return window.innerHeight - 96
-  }
-  return 700
-})
-
-const sheetY = computed(() => props.isCollapsed ? collapsedY.value : expandedY)
+const height = ref(window.innerHeight)
+const onResize = () => { height.value = window.innerHeight }
+onMounted(() => window.addEventListener('resize', onResize))
+onUnmounted(() => window.removeEventListener('resize', onResize))
+const expandedY = computed(() => Math.min(265, Math.round(height.value * .31)))
+const collapsedY = computed(() => height.value - 96)
+const sheetY = computed(() => props.isCollapsed ? collapsedY.value : expandedY.value)
 
 function onBarClick(e) {
   if (!barRef.value) return
@@ -407,7 +414,8 @@ function onBarClick(e) {
     transform 300ms cubic-bezier(0.22, 1, 0.36, 1),
     filter 180ms ease;
   will-change: opacity, transform, filter;
-  overflow: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   position: relative;
 }
 
@@ -419,7 +427,8 @@ function onBarClick(e) {
 }
 
 .sheet-header {
-  padding: 48px 28px 0;
+  position: relative;
+  padding: 32px 28px 0;
   flex-shrink: 0;
 }
 
@@ -437,8 +446,9 @@ function onBarClick(e) {
 }
 
 .station-name {
+  overflow-wrap: anywhere;
   margin: 0 0 8px;
-  font-size: clamp(36px, 8vw, 48px);
+  font-size: clamp(28px, 7vw, 40px);
   line-height: 0.96;
   letter-spacing: -2px;
   font-weight: 820;
@@ -460,7 +470,7 @@ function onBarClick(e) {
   align-items: center;
   justify-content: center;
   gap: 20px;
-  margin: 28px 0;
+  margin: 20px 0;
 }
 
 .round-btn {
@@ -574,9 +584,8 @@ function onBarClick(e) {
 
 /* station list */
 .station-list-section {
-  flex: 1;
-  overflow-y: auto;
-  padding: 0 28px 100px;
+  flex: 0 0 auto;
+  padding: 0 28px max(32px, env(safe-area-inset-bottom));
   -webkit-overflow-scrolling: touch;
 }
 
@@ -637,6 +646,11 @@ function onBarClick(e) {
 }
 
 .station-item {
+  width: 100%;
+  font: inherit;
+  text-align: left;
+  border: 0;
+  background: transparent;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -713,4 +727,10 @@ function onBarClick(e) {
   0%, 100% { height: 4px; }
   50% { height: 14px; }
 }
+.sheet-handle, .mini-handle { border: 0; cursor: pointer; }
+.sheet-handle { position: absolute; top: 0; left: calc(50% - 28px); width: 56px; height: 28px; background: transparent; }
+.sheet-handle::after { content: ''; position: absolute; inset: 12px 4px; height: 4px; border-radius: 10px; background: #d4d4d4; }
+.playback-error, .list-notice { margin: 8px 0; font-size: 13px; line-height: 1.4; }
+.playback-error { color: #923a20; }
+.list-notice { color: #666; }
 </style>
