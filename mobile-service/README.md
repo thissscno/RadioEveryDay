@@ -21,11 +21,17 @@
 
 1. 在你控制的主机上复制 .env.example 为 .env，限制文件权限。部署 HTTPS 反向代理，并让 Node 继续仅监听 loopback。PUBLIC_BASE_URL 形如 https://radio.example.org（没有路径）。公网不要暴露未受保护的实例。
 2. 设置 ENABLE_PROVIDERS=1、MOBILE_ACCESS_TOKEN（至少 32 字符的随机值，仅供单个私人测试者且可撤销）、DAILY_PROVIDER_CALL_LIMIT（明确自行设定，例如 30；按**每次上游模型/合成/歌曲搜索或解析**扣一次，不是每个节目一次）。BUDGET_FILE 放在有写权限的持久卷。
-3. 节目生成：设置 LLM_BASE_URL（含 /v1 的 HTTPS 基址，不含 /chat/completions）、LLM_MODEL、LLM_API_KEY；FISH_AUDIO_KEY、具有授权的 FISH_VOICE_ID、FISH_MODEL 和 PUBLIC_BASE_URL。后端使用兼容 chat/completions 的推理端口，对返回 JSON 作长度和结构校验；Fish 输入为主持文字。模型与 Fish 未齐时节目会明确退回离线样例，模型单独配置可做文字对话。
+3. 节目生成：设置 LLM_BASE_URL（含 /v1 的 HTTPS 基址，不含 /chat/completions）、LLM_MODEL、LLM_API_KEY；FISH_AUDIO_KEY 和 PUBLIC_BASE_URL。可选 FISH_VOICE_ID 指定有权使用的音色；留空使用 Fish 默认音色。后端使用兼容 chat/completions 的推理端口，对返回 JSON 作长度和结构校验；Fish 输入为主持文字。模型与 Fish 未齐时节目会明确退回离线样例，模型单独配置可做文字对话。
 4. 新闻：确认用途符合 AIHOT 使用条款后设 ENABLE_AIHOT=1；只从固定 /api/v1/dailies/latest 取报，保留日期和出处。无当日报则标明最新可用日期；完全失败使用离线样刊。日报输入按中国时区日切和 ETag 缓存，生成批次短时共享；个性调整不覆盖公共日报。
 5. 音乐：仅拥有使用和分发授权时设置服务端 CHKSZ_API_KEY，MUSIC_PROVIDER 取 netease、qq 或 kugou；请从服务商处轮换此前在对话中出现的密钥。未配置时使用内置原创曲，不会把供应商 key 发送给 App。媒体链接只接收允许域名下的 HTTPS 地址。新增 CDN 必须由部署者通过 MEDIA_HOST_SUFFIXES 明确审核、替换域名列表；无法验证、搜索错配、超时均降级为标明来源的原创曲，不假装播放原作。
 6. 在服务目录执行 node --env-file=.env index.mjs。反向代理 /v1，允许可信 App 客户端请求。客户端 API 鉴权为 Authorization: Bearer <私人访问令牌>。不要把任何访问令牌写入代码、构建常量、商店发行包或日志。当前方案仅限单用户私用内测；多用户分发前替换为真正的逐用户认证、单用户配额与撤销。
-7. 上游不会自动测试或重试付费调用。要实测，请自愿设置服务商硬额度，单次手工生成节目；先核对节目实际音源、日期、播放时长和音色。调用次数**不是金额上限**。一次约用一个编排请求，最多六次歌曲请求及四次合成；另有实时聊天。接口文档或模型计费可变化，必要时调整模型名。
+7. 上游不会自动测试或重试付费调用。要实测，请自愿设置服务商硬额度，单次手工生成节目；先核对节目实际音源、日期、播放时长和音色。调用次数**不是金额上限**。一次约用一个编排请求，最多六次歌曲请求及四次合成；另有实时聊天。Fish 免费档不代表 LLM 或音乐接口也免费。
+
+### Fish 主持语音：仅用免费档
+
+不设置 FISH_MODEL，或将它精确设置为 `s3-pro-free`。旧配置若写有 `FISH_MODEL=s3-pro`，请删除该行或替换为免费档，再重启服务。显式空值、拼错或其他模型名均停用在线节目，不向 Fish 发请求；文字聊天不依赖 Fish，仍可单独使用。
+
+后端向 /v1/tts 显式发送 `model: s3-pro-free` 请求头、Bearer 鉴权和 JSON 请求体，使用 `latency: "normal"`。免费档受公平使用限制，不支持低延迟。若被限流或合成失败，节目退回随包示例，不自动重试、不切换付费档。[Fish 快速入门](https://docs.fish.audio/developer-guide/getting-started/quickstart)
 
 ## App 协议
 

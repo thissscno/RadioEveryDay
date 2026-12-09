@@ -5,6 +5,8 @@ export class Problem extends Error {
 }
 export const clean=(v,n=200)=>typeof v==='string'?v.replace(/[\u0000-\u001f\u007f]/g,' ').trim().slice(0,n):''
 export const https=(v)=>{try{const u=new URL(v);return u.protocol==='https:'&&!u.username&&!u.password&&!u.hash ? u : null}catch{return null}}
+// Fish defaults to its paid model for missing or unknown wire values. Never forward a configurable model header.
+const FREE_FISH_MODEL='s3-pro-free'
 const mediaHosts=['music.126.net','music.163.com','qqmusic.qq.com','gtimg.cn','kugou.com','kugou.net']
 export function mediaURL(v,env={}){
  const u=https(v);if(!u||u.port||/^(localhost|\d+\.)|:/.test(u.hostname)||/[?&](?:apikey|api_key|authorization)=/i.test(v))return null
@@ -22,7 +24,8 @@ export function makeProviders(env,fetchImpl,{spend,signal}){
   return bytes(res,max)
  }
  const modelEnabled=Boolean(env.LLM_BASE_URL&&env.LLM_MODEL&&env.LLM_API_KEY)
- const fishEnabled=Boolean(env.FISH_AUDIO_KEY&&env.FISH_VOICE_ID&&env.PUBLIC_BASE_URL)
+ const fishModelAllowed=env.FISH_MODEL===undefined||env.FISH_MODEL===FREE_FISH_MODEL
+ const fishEnabled=Boolean(fishModelAllowed&&env.FISH_AUDIO_KEY&&env.PUBLIC_BASE_URL)
  const musicEnabled=Boolean(env.CHKSZ_API_KEY)
  function guard(){if(signal.aborted)throw Error('deadline');spend()}
  const json=async(url,opts,timeout,max)=>JSON.parse((await call(url,opts,timeout,max)).toString('utf8'))
@@ -56,7 +59,7 @@ export function makeProviders(env,fetchImpl,{spend,signal}){
  }
  async function fish(text){
   if(!fishEnabled)throw Error('not_configured');guard()
-  const buf=await call('https://api.fish.audio/v1/tts',{method:'POST',headers:{authorization:'Bearer '+env.FISH_AUDIO_KEY,'content-type':'application/json',model:env.FISH_MODEL||'s3-pro'},body:JSON.stringify({text:clean(text,360),reference_id:env.FISH_VOICE_ID,format:'mp3',mp3_bitrate:128,latency:'normal'})},23000,2_000_000)
+  const buf=await call('https://api.fish.audio/v1/tts',{method:'POST',headers:{authorization:'Bearer '+env.FISH_AUDIO_KEY,'content-type':'application/json',model:FREE_FISH_MODEL},body:JSON.stringify({text:clean(text,360),reference_id:env.FISH_VOICE_ID?.trim()||undefined,format:'mp3',mp3_bitrate:128,latency:'normal'})},23000,2_000_000)
   if(buf.length<32||!(buf.toString('ascii',0,3)==='ID3'||(buf[0]===255&&(buf[1]&224)===224)))throw Error('not_mp3')
   return buf
  }
@@ -76,7 +79,7 @@ export function makeProviders(env,fetchImpl,{spend,signal}){
   if(interval)durationMs=1000*(+interval[1]*60 + +interval[2])
   return {kind:'song',title:clean(track.name,90),artist:clean(artist,90)||'音乐人',audio,text:'',durationMs}
  }
- return {model,fish,news,song,modelEnabled,fishEnabled,musicEnabled}
+ return {model,fish,news,song,modelEnabled,fishEnabled,fishModelAllowed,musicEnabled}
 }
 export function beijingDay(time){return new Date(time+8*3600000).toISOString().slice(0,10)}
 function nextDailyCheck(now){const rollover=Date.parse(beijingDay(now)+'T08:05:00+08:00');return now<rollover?rollover:rollover+86400000}

@@ -88,6 +88,7 @@ export function makeProgram(env={},fetchImpl=fetch,{now=Date.now}={}){
    }
    return save(base)
   }
+  if(!p.fishModelAllowed)return save({...base,notice:'主持语音仅允许 s3-pro-free；当前配置已停用在线节目，改播离线示例。'+base.notice})
   if(!p.modelEnabled||!p.fishEnabled)return save({...base,notice:'节目生成或主持语音服务暂未配置，已改播离线示例。'+base.notice})
   if(mode!=='daily')return save(await generate(mode,[pick,req].filter(Boolean).join(' · '),null,p,base))
   const news=env.ENABLE_AIHOT==='1'?await p.news(newsCache,now()):null

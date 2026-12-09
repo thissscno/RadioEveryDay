@@ -23,7 +23,14 @@ function mock(log=[],opts={}){
    return j({choices:[{message:{content:opts.invalid?'bad json':body.max_tokens>180?JSON.stringify(plan):'我在听。'}}]})
   }
   if(u.hostname==='api.fish.audio'){
-   assert.equal(u.pathname,'/v1/tts');assert.equal(JSON.parse(o.body).reference_id,'test-voice')
+   assert.equal(u.pathname,'/v1/tts');assert.equal(o.method,'POST')
+   const headers=new Headers(o.headers),body=JSON.parse(o.body)
+   assert.equal(headers.get('authorization'),'Bearer unusable-fish-test-token')
+   assert.equal(headers.get('content-type'),'application/json')
+   assert.equal(headers.get('model'),'s3-pro-free')
+   assert.equal(body.latency,'normal');assert.equal(body.format,'mp3');assert.ok(!('model' in body))
+   if(opts.defaultVoice)assert.ok(!('reference_id' in body));else assert.equal(body.reference_id,'test-voice')
+   if(opts.fishStatus)return new Response(null,{status:opts.fishStatus})
    return opts.badMp3?new Response('Error from provider'):new Response(Buffer.concat([Buffer.from('ID3'),Buffer.alloc(512)]))
   }
   if(u.hostname==='api.chksz.com'){
@@ -126,4 +133,37 @@ test('QQ and Kugou use ID from search results, not user/external URL, with reque
   const ep=await makeProgram(env,fetchImpl).episode({mode:'scene',scene:'通勤'})
   assert.equal(routes.length,2);assert.equal(ep.segments.find(x=>x.kind==='song').durationMs,170000)
  }
+})
+
+// Use the production HTTP handler over loopback, mocking only outbound provider transport.
+async function requestEpisode(t,env,fetchImpl){
+ const server=makeServer(env,fetchImpl);await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve))
+ t.after(()=>{server.closeAllConnections();return new Promise(resolve=>server.close(resolve))})
+ const response=await fetch('http://127.0.0.1:'+server.address().port+'/v1/episodes',{
+  method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+env.MOBILE_ACCESS_TOKEN},
+  body:JSON.stringify({mode:'scene',scene:'通勤',model:'s3-pro',latency:'low',reference_id:'client-voice'})
+ })
+ assert.equal(response.status,200);return response.json()
+}
+test('HTTP: omitted or exact free model always sends free header, normal latency and server-only voice selection',async t=>{
+ for(const extra of [{},{FISH_MODEL:'s3-pro-free',FISH_VOICE_ID:''}]){
+  const calls=[],env=config(t,extra)
+  const ep=await requestEpisode(t,env,mock(calls,{defaultVoice:!env.FISH_VOICE_ID}))
+  assert.equal(ep.isDemo,false);assert.equal(calls.filter(x=>x.u.hostname==='api.fish.audio').length,2)
+ }
+})
+test('HTTP: explicit paid, unknown, whitespace and empty model values stop the episode before any upstream call',async t=>{
+ for(const FISH_MODEL of ['s3-pro','typo','s3-pro-free ','']){
+  const calls=[],env=config(t,{FISH_MODEL}),ep=await requestEpisode(t,env,mock(calls))
+  assert.equal(calls.length,0);assert.equal(existsSync(env.BUDGET_FILE),false)
+  assert.equal(ep.isDemo,true);assert.match(ep.notice,/仅允许 s3-pro-free/);assert.ok(ep.segments.every(s=>s.audio.startsWith('asset:')))
+ }
+})
+test('HTTP: rejected free synthesis returns offline fixture without retry or paid fallback',async t=>{
+ const calls=[],env=config(t),ep=await requestEpisode(t,env,mock(calls,{fishStatus:429}))
+ assert.equal(ep.isDemo,true);assert.match(ep.notice,/离线/);assert.ok(ep.segments.every(s=>s.audio.startsWith('asset:')))
+ const synths=calls.filter(x=>x.u.hostname==='api.fish.audio')
+ assert.equal(synths.length,2) // one opening and one introduction, different texts
+ assert.equal(new Set(synths.map(x=>JSON.parse(x.o.body).text)).size,2)
+ assert.ok(synths.every(x=>new Headers(x.o.headers).get('model')==='s3-pro-free'))
 })
