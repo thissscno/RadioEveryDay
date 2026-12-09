@@ -42,7 +42,8 @@
                   <path d="M10 1L3 6l7 5V1zM2 1v10" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
                 </svg>
               </button>
-              <button class="mini-play-btn" @click.stop="$emit('toggle-play')" :aria-label="isPlaying ? 'pause' : 'play'">
+              <button class="mini-play-btn" @click.stop="$emit('toggle-play')" :disabled="previewMode"
+                :aria-label="previewMode ? '预览不播放音频' : isPlaying ? 'pause' : 'play'">
                 <svg v-if="!isPlaying" width="14" height="16" viewBox="0 0 14 16" fill="currentColor">
                   <path d="M2 2.1L12 8L2 13.9V2.1Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>
                 </svg>
@@ -72,7 +73,8 @@
                   <path d="M10 1L3 6l7 5V1zM2 1v10" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
                 </svg>
               </button>
-              <button class="round-btn" @click.stop="$emit('toggle-play')" :aria-label="isPlaying ? 'pause' : 'play'">
+              <button class="round-btn" @click.stop="$emit('toggle-play')" :disabled="previewMode"
+                :aria-label="previewMode ? '预览不播放音频' : isPlaying ? 'pause' : 'play'">
                 <div v-if="isBuffering" class="spinner"></div>
                 <svg v-else-if="!isPlaying" width="16" height="18" viewBox="0 0 14 16" fill="currentColor">
                   <path d="M2 2.1L12 8L2 13.9V2.1Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>
@@ -86,7 +88,7 @@
               </button>
             </div>
 
-            <div class="progress-section" v-if="!isLiveStream">
+            <div class="progress-section" v-if="!isLiveStream && !previewMode">
               <div class="bar" @click="onBarClick" ref="barRef">
                 <div class="bar-fill" :style="{ width: (progress * 100) + '%' }"></div>
               </div>
@@ -95,7 +97,7 @@
                 <span>{{ durationFormatted }}</span>
               </div>
             </div>
-            <div class="live-indicator" v-else>
+            <div class="live-indicator" v-else-if="isLiveStream && !previewMode">
               <span class="live-dot"></span>
               <span>LIVE</span>
             </div>
@@ -162,6 +164,7 @@ const props = defineProps({
   section: { type: String, default: 'stations' },
   notice: String,
   playbackError: String,
+  previewMode: Boolean,
   stationName: { type: String, default: '' },
   stationCategory: { type: String, default: '' },
   stationStyle: { type: String, default: '' },
@@ -856,6 +859,7 @@ function onBarClick(e) {
 .playback-error, .list-notice { margin: 8px 0; font-size: 13px; line-height: 1.4; }
 .playback-error { color: #923a20; }
 .list-notice { color: #666; }
+.mini-play-btn:disabled, .round-btn:disabled { opacity: .55; cursor: not-allowed; }
 @media (prefers-reduced-motion: reduce) {
   .mini-wave span, .playing-bar { animation: none; }
   .mini-btn, .mini-play-btn, .round-btn, .refresh-btn, .station-item { transition: none; }

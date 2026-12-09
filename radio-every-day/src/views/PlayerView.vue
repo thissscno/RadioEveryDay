@@ -3,21 +3,22 @@
     <HeroSection
       :is-playing="isPlaying" :is-buffering="busy" :current-time-formatted="currentTimeFormatted"
       :is-collapsed="isCollapsed" :station-name="displayName" :station-category="station.category"
-      :station-style="displayStyle" :cover-url="cover" @toggle-play="togglePlay"
+      :station-style="displayStyle" :cover-url="cover" :up-next="upNext" :preview-mode="isDemo"
+      @toggle-play="togglePlay"
     />
     <PlayerCard
       :station-name="displayName" :station-category="station.category" :station-style="displayStyle"
-      :station-scene="currentTrack ? station.name : station.scene"
+      :station-scene="isDemo ? '预览 · 不播放音频' : currentTrack ? station.name : station.scene" :preview-mode="isDemo"
       :is-playing="isPlaying" :is-buffering="busy" :is-live-stream="!currentTrack"
       :progress="progress" :current-time="currentTime" :current-time-formatted="currentTimeFormatted"
       :duration-formatted="durationFormatted" :is-collapsed="isCollapsed"
       :current-index="stationIndex" :total-stations="allStations.length" :stations="allStations"
-      :is-loading="stationsLoading" :notice="notice" :section="section" :playback-error="error || playbackError"
-      @toggle-play="togglePlay" @seek="seek" @prev="step(-1)" @next="step(1)" @expand="isCollapsed = false"
-      @collapse="isCollapsed = true" @select-station="chooseStation" @refresh="loadStations(true)"
+      :is-loading="onlineStations?.isLoading.value" :notice="onlineStations?.notice.value" :section="section" :playback-error="error || playbackError"
+      @toggle-play="togglePlay" @seek="seekPlayback" @prev="step(-1)" @next="step(1)" @expand="isCollapsed = false"
+      @collapse="isCollapsed = true" @select-station="chooseStation" @refresh="refreshStations"
     >
       <template #tabs>
-        <nav aria-label="音乐浏览">
+        <nav v-if="!isDemo" aria-label="音乐浏览">
           <button v-for="([id, name]) in sections" :key="id"
             :aria-pressed="section === id" @click="section = id">{{ name }}</button>
         </nav>
@@ -25,16 +26,16 @@
       <section v-if="section === 'queue'" aria-label="播放队列">
         <p v-if="!currentTrack" class="queue-note">当前是直播电台。选择一个歌单或搜索歌曲即可查看播放队列。</p>
         <template v-else>
-          <p class="queue-note">{{ station.name }} · 第 {{ trackIndex + 1 }} / {{ station.tracks.length }} 首</p>
+          <p class="queue-note">{{ isDemo ? station.name + ' · 队列预览' : station.name }} · 第 {{ trackIndex + 1 }} / {{ station.tracks.length }} 首</p>
           <button v-for="(track, i) in station.tracks.slice(0, visibleCount)" :key="track.id + ':' + i"
             class="queue-item" :aria-current="trackIndex === i ? 'true' : undefined" @click="chooseTrack(i)">
-            <span>{{ i + 1 }}. {{ track.name }}</span><small>{{ track.artist }}</small>
+            <span>{{ i + 1 }}. {{ track.name }}</span><small>{{ isDemo ? [track.artist, track.album].join(' · ') : track.artist }}</small>
           </button>
           <button v-if="visibleCount < station.tracks.length" class="more" @click="visibleCount += 50">显示更多歌曲</button>
         </template>
       </section>
-      <MusicBrowser v-show="section === 'search'" @choose="chooseResult" />
-      <LyricPanel v-if="section === 'lyrics'" :track="currentTrack" :time="currentTime" :lines="lines"
+      <MusicBrowser v-if="!isDemo" v-show="section === 'search'" @choose="chooseResult" />
+      <LyricPanel v-if="!isDemo && section === 'lyrics'" :track="currentTrack" :time="currentTime" :lines="lines"
         :loading="lyricsLoading || (currentTrack?.provider !== 'netease' && resolving)"
         :error="lyricsError" @retry="loadLyrics" />
     </PlayerCard>
@@ -43,6 +44,7 @@
 
 <script setup>
 import { computed, ref, shallowRef, watch, onMounted, onUnmounted } from 'vue'
+import { useRoute } from 'vue-router'
 import HeroSection from '../components/player/HeroSection.vue'
 import PlayerCard from '../components/player/PlayerCard.vue'
 import MusicBrowser from '../components/player/MusicBrowser.vue'
@@ -50,17 +52,20 @@ import LyricPanel from '../components/player/LyricPanel.vue'
 import { useAudioPlayer } from '../composables/useAudioPlayer.js'
 import { useNeteaseStations } from '../composables/useNeteaseStations.js'
 import { defaultStations } from '../data/stations.js'
+import { demoStation, nextTrackPreviews } from '../data/demoTracks.js'
 import { fetchLyrics, providerNames, resolveTrack } from '../services/musicApi.js'
 import { lyricLines } from '../utils/musicLyrics.js'
 
 const sections = [['stations', '电台'], ['queue', '队列'], ['search', '搜歌'], ['lyrics', '歌词']]
-const section = ref('stations'), isCollapsed = ref(false), visibleCount = ref(50)
-const { stations, isLoading: stationsLoading, notice, loadStations } = useNeteaseStations()
+const isDemo = useRoute().query.demo === '1'
+const section = ref(isDemo ? 'queue' : 'stations'), isCollapsed = ref(isDemo), visibleCount = ref(50)
+const onlineStations = isDemo ? null : useNeteaseStations()
 const radio = defaultStations.map((s, i) => ({ ...s, key: 'radio:' + i }))
-const allStations = computed(() => [...stations.value, ...radio])
+const allStations = computed(() => isDemo ? [demoStation] : [...onlineStations.stations.value, ...radio])
 const station = shallowRef(allStations.value[0]), trackIndex = ref(0)
 const stationIndex = computed(() => allStations.value.findIndex(s => s.key === station.value.key))
 const currentTrack = computed(() => station.value.tracks?.[trackIndex.value] || null)
+const upNext = computed(() => nextTrackPreviews(station.value.tracks, trackIndex.value))
 
 const { clear, setSource, play, pause, ready, seek, isPlaying, isBuffering, error,
   currentTimeFormatted, durationFormatted, currentTime, progress } = useAudioPlayer(() => {
@@ -82,6 +87,7 @@ function resetMedia() {
   clear()
 }
 async function start() {
+  if (isDemo) return
   touched = true
   if (ready.value) return play()
   resetMedia()
@@ -103,6 +109,7 @@ async function start() {
   }
 }
 function togglePlay() {
+  if (isDemo) return
   touched = true
   if (resolving.value) resetMedia()
   else if (isPlaying.value || isBuffering.value) pause()
@@ -110,11 +117,11 @@ function togglePlay() {
 }
 function select(group, index = 0) {
   touched = true
-  resetMedia()
+  if (!isDemo) resetMedia()
   station.value = group
   trackIndex.value = index
   visibleCount.value = Math.max(50, index + 1)
-  start()
+  if (!isDemo) start()
 }
 function chooseStation(index) {
   if (allStations.value[index]) select(allStations.value[index])
@@ -123,6 +130,7 @@ function chooseTrack(index) {
   if (station.value.tracks?.[index]) select(station.value, index)
 }
 function chooseResult(tracks, i) {
+  if (isDemo) return
   const provider = tracks[i]?.provider
   if (!provider) return
   select({ key: 'search:' + provider, name: providerNames[provider] + ' · 搜索结果',
@@ -142,6 +150,7 @@ function step(delta) {
 const lines = shallowRef([]), lyricsLoading = ref(false), lyricsError = ref('')
 let lyricJob, lyricTrack
 async function loadLyrics() {
+  if (isDemo) return
   lyricJob?.abort()
   lyricJob = null
   lines.value = []
@@ -171,8 +180,15 @@ watch([section, currentTrack, resolved], () => {
   if (section.value === 'lyrics' && lyricTrack && lyricTrack === currentTrack.value) return
   loadLyrics()
 })
+function refreshStations() {
+  onlineStations?.loadStations(true)
+}
+function seekPlayback(ratio) {
+  if (!isDemo) seek(ratio)
+}
 onMounted(async () => {
-  await loadStations()
+  if (!onlineStations) return
+  await onlineStations.loadStations()
   if (!touched) station.value = allStations.value[0]
 })
 onUnmounted(() => { mediaJob?.abort(); lyricJob?.abort() })

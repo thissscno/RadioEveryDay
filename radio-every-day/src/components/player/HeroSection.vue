@@ -1,5 +1,6 @@
 <template>
-  <div class="hero-section" :class="{ 'hero-section--collapsed': isCollapsed }">
+  <div class="hero-section" :class="{ 'hero-section--collapsed': isCollapsed, 'hero-section--preview': previewMode }"
+    :style="{ '--mini-player-height': MINI_HEIGHT + 'px' }">
     <div class="hero">
       <div v-if="coverUrl" class="cover-bg">
         <img :src="coverUrl" alt="" class="cover-bg-img" />
@@ -17,7 +18,7 @@
         </div>
         <div class="topbar-right">
           <div class="time">{{ currentTimeFormatted }}</div>
-
+          <span v-if="previewMode" class="preview-badge" title="本页不播放音频">静音演示</span>
         </div>
       </div>
 
@@ -29,19 +30,32 @@
         ></span>
       </div>
 
-      <div class="center-player" :inert="!isCollapsed">
-        <div class="center-category">{{ stationCategory }}</div>
-        <h1 class="center-title">{{ stationName }}</h1>
-        <p class="center-subtitle">{{ stationStyle }}</p>
-        <div class="play-btn-wrapper">
-          <span v-if="isPlaying && isCollapsed" class="ripple" aria-hidden="true"></span>
-          <button class="center-play-btn" @click="$emit('toggle-play')" :aria-label="isPlaying ? 'pause' : 'play'">
-            <svg v-if="!isPlaying" width="20" height="24" viewBox="0 0 14 16" fill="currentColor">
-              <path d="M2 2.1L12 8L2 13.9V2.1Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>
-            </svg>
-            <span v-else class="pause-icon"></span>
-          </button>
+      <div class="center-player" :class="{ 'with-queue': nextTracks.length }" :inert="!isCollapsed">
+        <div class="now-playing">
+          <div v-if="stationCategory" class="center-category">{{ stationCategory }}</div>
+          <h1 class="center-title">{{ stationName }}</h1>
+          <p v-if="stationStyle" class="center-subtitle">{{ stationStyle }}</p>
+          <div class="play-btn-wrapper">
+            <span v-if="isPlaying && isCollapsed" class="ripple" aria-hidden="true"></span>
+            <button class="center-play-btn" type="button" @click="$emit('toggle-play')" :disabled="previewMode"
+              :title="previewMode ? '静音演示不播放音频' : undefined" :aria-label="isPlaying ? 'pause' : 'play'">
+              <svg v-if="!isPlaying" width="20" height="24" viewBox="0 0 14 16" fill="currentColor">
+                <path d="M2 2.1L12 8L2 13.9V2.1Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>
+              </svg>
+              <span v-else class="pause-icon"></span>
+            </button>
+          </div>
         </div>
+        <section v-if="nextTracks.length" class="up-next" aria-label="接下来">
+          <h2>接下来</h2>
+          <ol role="list">
+            <li v-for="(track, index) in nextTracks" :key="track.id ?? index">
+              <span class="next-index" aria-hidden="true">0{{ index + 1 }}</span>
+              <span class="next-title">{{ track.name }}</span>
+              <span v-if="track.artist || track.album" class="next-artist">{{ track.artist || track.album }}</span>
+            </li>
+          </ol>
+        </section>
       </div>
     </div>
   </div>
@@ -49,6 +63,7 @@
 
 <script setup>
 import { computed } from 'vue'
+import { MINI_HEIGHT } from '../../utils/sheetGesture.js'
 
 const props = defineProps({
   isPlaying: Boolean,
@@ -59,7 +74,8 @@ const props = defineProps({
   stationCategory: { type: String, default: '' },
   stationStyle: { type: String, default: '' },
   coverUrl: { type: String, default: '' },
-
+  upNext: { type: Array, default: () => [] },
+  previewMode: Boolean,
 })
 
 defineEmits(['toggle-play'])
@@ -68,6 +84,7 @@ const statusText = computed(() => {
   if (props.isBuffering) return 'Buffering...'
   return props.isPlaying ? 'Playing' : 'Paused'
 })
+const nextTracks = computed(() => props.upNext.slice(0, 2))
 
 const waveHeights = [
   54, 68, 46, 82, 60, 38, 48, 74, 128, 102,
@@ -133,8 +150,21 @@ const waveHeights = [
 
 .topbar-right {
   display: flex;
-  align-items: center;
-  gap: 12px;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 7px;
+}
+
+.preview-badge {
+  padding: 4px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(117, 226, 189, 0.25);
+  background: rgba(117, 226, 189, 0.1);
+  color: var(--soft-green);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
 }
 
 .brand {
@@ -152,6 +182,12 @@ const waveHeights = [
     url("https://images.unsplash.com/photo-1517841905240-472988babdf9?auto=format&fit=crop&w=80&q=80");
   background-size: cover;
   border: 1px solid rgba(255, 255, 255, 0.25);
+}
+
+.hero-section--preview .avatar {
+  background:
+    radial-gradient(circle, #b5e7d5 0 12%, transparent 13%),
+    repeating-radial-gradient(circle, #263e37 0 3px, #32554a 4px 5px);
 }
 
 .brand-name {
@@ -208,10 +244,12 @@ const waveHeights = [
   display: flex;
   align-items: flex-end;
   justify-content: center;
-  gap: 8px;
-  padding: 0 28px;
+  gap: clamp(3px, 1.6vw, 8px);
+  padding: 0 clamp(14px, 5vw, 28px);
   opacity: 0.92;
   z-index: 1;
+  pointer-events: none;
+  transform-origin: center bottom;
   transform: translate3d(0, 0, 0) scale(0.9);
   transition:
     transform var(--motion-main, 560ms) var(--ease-main, cubic-bezier(0.22, 1, 0.36, 1)),
@@ -219,7 +257,8 @@ const waveHeights = [
 }
 
 .hero-section--collapsed .wave-bg {
-  transform: translate3d(0, 33px, 0) scale(1.05);
+  transform: translate3d(0, clamp(-97px, calc(54dvh - 420px), 218px), 0)
+    scale(1.05, var(--collapsed-wave-scale, 1.05));
   opacity: 0.96;
 }
 
@@ -251,10 +290,12 @@ const waveHeights = [
 
 .center-player {
   position: absolute;
-  left: 24px;
-  right: 24px;
-  top: 374px;
-  text-align: center;
+  /* Reserve the same footprint in either state; the sheet moves over it. */
+  inset: clamp(136px, calc(47dvh - 69px), 410px) clamp(16px, 6vw, 28px)
+    calc(var(--mini-player-height) + max(14px, env(safe-area-inset-bottom, 0px)));
+  display: flex;
+  flex-direction: column;
+  gap: clamp(13px, 2.6dvh, 24px);
   z-index: 2;
   opacity: 0;
   transform: translate3d(0, 12px, 0);
@@ -271,6 +312,20 @@ const waveHeights = [
   transition-delay: 120ms;
 }
 
+.now-playing {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  min-width: 0;
+  text-align: center;
+}
+
+.with-queue .now-playing {
+  justify-content: flex-end;
+}
+
 .center-category {
   display: inline-block;
   padding: 4px 14px;
@@ -281,12 +336,18 @@ const waveHeights = [
   letter-spacing: 1px;
   text-transform: uppercase;
   color: rgba(255, 255, 255, 0.6);
-  margin-bottom: 16px;
+  margin-bottom: clamp(7px, 1.5dvh, 15px);
 }
 
 .center-title {
   margin: 0;
-  font-size: 35px;
+  max-width: 100%;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  font-size: clamp(27px, 4.1dvh, 35px);
   line-height: 1.08;
   letter-spacing: -1.7px;
   font-weight: 850;
@@ -294,17 +355,20 @@ const waveHeights = [
 }
 
 .center-subtitle {
-  margin: 12px 0 0;
-  font-size: 16px;
+  margin: clamp(5px, 1.1dvh, 11px) 0 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: clamp(13px, 1.9dvh, 16px);
   line-height: 1.2;
   font-weight: 450;
-  color: rgba(255, 255, 255, 0.32);
+  color: rgba(255, 255, 255, 0.65);
 }
 
 .center-play-btn {
-  width: 92px;
-  height: 92px;
-  margin-top: 56px;
+  width: clamp(60px, 10.8dvh, 92px);
+  height: clamp(60px, 10.8dvh, 92px);
   border: none;
   border-radius: 50%;
   background: #fff;
@@ -326,14 +390,91 @@ const waveHeights = [
   transition-delay: 220ms;
 }
 
-.center-play-btn:active {
+.center-play-btn:disabled {
+  background: #dbe8e4;
+  cursor: not-allowed;
+}
+
+.center-play-btn:not(:disabled):active {
   transform: scale(0.94);
   box-shadow: 0 10px 28px rgba(0, 0, 0, 0.24);
 }
 
 .play-btn-wrapper {
   position: relative;
-  display: inline-block;
+  display: flex;
+  flex-shrink: 0;
+  margin-top: clamp(12px, 3.4dvh, 34px);
+}
+
+.up-next {
+  position: relative;
+  flex-shrink: 0;
+  min-width: 0;
+  padding: 10px 12px 5px;
+  background: rgba(255, 255, 255, 0.065);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 16px;
+}
+
+.up-next h2 {
+  padding: 0 1px 4px;
+  color: var(--soft-green);
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 1.3;
+}
+
+.up-next ol { list-style: none; }
+
+.up-next li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1.5fr) minmax(0, 1fr);
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  min-height: 35px;
+}
+
+.up-next li + li { border-top: 1px solid rgba(255, 255, 255, 0.09); }
+
+.next-index {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 22px;
+  color: var(--soft-green);
+  background: rgba(117, 226, 189, 0.12);
+  border-radius: 6px;
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.next-title, .next-artist {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.next-title {
+  color: #f4f6f5;
+  font-size: 13px;
+  font-weight: 620;
+}
+
+.next-artist {
+  color: #b5c0bc;
+  font-size: 11px;
+  text-align: right;
+}
+
+.next-title:last-child { grid-column: 2 / -1; }
+
+@media (max-height: 680px) {
+  .hero { --collapsed-wave-scale: 0.62; }
+  .center-title { -webkit-line-clamp: 1; }
+  .up-next { padding-top: 8px; }
+  .up-next li { min-height: 29px; }
 }
 
 .ripple {
