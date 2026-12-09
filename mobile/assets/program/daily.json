@@ -1,0 +1,73 @@
+{
+  "id": "demo-daily",
+  "title": "今日电台 · 离线样刊",
+  "mode": "daily",
+  "isDemo": true,
+  "notice": "离线示例 · 主持为本地合成语音，音乐为原创器乐。不是当日新闻。",
+  "sources": [],
+  "segments": [
+    {
+      "id": "00-host-daily",
+      "kind": "host",
+      "title": "电波来信",
+      "artist": "每日电台 · 合成示例主持",
+      "text": "你好，欢迎收听每日电台。这是一档离线试听节目，不是今天的新闻。把手边的事情放一放，我们从一段轻盈的旋律开始。",
+      "audio": "asset:assets/audio/host-daily.mp3",
+      "durationMs": 15480
+    },
+    {
+      "id": "01-song-dawn",
+      "kind": "song",
+      "title": "慢慢天亮",
+      "artist": "Radio EveryDay · 原创器乐",
+      "text": "",
+      "audio": "asset:assets/audio/music-dawn.mp3",
+      "durationMs": 24696
+    },
+    {
+      "id": "02-host-keys",
+      "kind": "host",
+      "title": "下一站，微光",
+      "artist": "每日电台 · 合成示例主持",
+      "text": "接下来是窗边微光。一点琴声，一点留白，给忙碌的耳朵一个靠窗的位置。",
+      "audio": "asset:assets/audio/host-keys.mp3",
+      "durationMs": 8820
+    },
+    {
+      "id": "03-song-keys",
+      "kind": "song",
+      "title": "窗边微光",
+      "artist": "Radio EveryDay · 原创器乐",
+      "text": "",
+      "audio": "asset:assets/audio/music-keys.mp3",
+      "durationMs": 21996
+    },
+    {
+      "id": "04-host-path",
+      "kind": "host",
+      "title": "继续向前",
+      "artist": "每日电台 · 合成示例主持",
+      "text": "下一首叫沿途。低音跟着脚步慢慢向前，听听旋律怎样从拐角走出来。",
+      "audio": "asset:assets/audio/host-path.mp3",
+      "durationMs": 9540
+    },
+    {
+      "id": "05-song-path",
+      "kind": "song",
+      "title": "沿途",
+      "artist": "Radio EveryDay · 原创器乐",
+      "text": "",
+      "audio": "asset:assets/audio/music-path.mp3",
+      "durationMs": 18684
+    },
+    {
+      "id": "06-host-outro",
+      "kind": "host",
+      "title": "收听愉快",
+      "artist": "每日电台 · 合成示例主持",
+      "text": "今天的节目到这里。谢谢你，把这一小段时间留给每日电台。下次见。",
+      "audio": "asset:assets/audio/host-outro.mp3",
+      "durationMs": 8712
+    }
+  ]
+}

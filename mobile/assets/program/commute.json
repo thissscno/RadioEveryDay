@@ -1,0 +1,73 @@
+{
+  "id": "demo-commute",
+  "title": "下班路上",
+  "mode": "scene",
+  "isDemo": true,
+  "notice": "离线示例 · 主持为本地合成语音，音乐为原创器乐。",
+  "sources": [],
+  "segments": [
+    {
+      "id": "00-host-commute",
+      "kind": "host",
+      "title": "下班以后",
+      "artist": "每日电台 · 合成示例主持",
+      "text": "欢迎回到每日电台。车窗外的灯一盏接一盏，今天剩下的这段路，不用赶。我们一起听点音乐。",
+      "audio": "asset:assets/audio/host-commute.mp3",
+      "durationMs": 12024
+    },
+    {
+      "id": "01-song-path",
+      "kind": "song",
+      "title": "沿途",
+      "artist": "Radio EveryDay · 原创器乐",
+      "text": "",
+      "audio": "asset:assets/audio/music-path.mp3",
+      "durationMs": 18684
+    },
+    {
+      "id": "02-host-keys",
+      "kind": "host",
+      "title": "下一站，微光",
+      "artist": "每日电台 · 合成示例主持",
+      "text": "接下来是窗边微光。一点琴声，一点留白，给忙碌的耳朵一个靠窗的位置。",
+      "audio": "asset:assets/audio/host-keys.mp3",
+      "durationMs": 8820
+    },
+    {
+      "id": "03-song-keys",
+      "kind": "song",
+      "title": "窗边微光",
+      "artist": "Radio EveryDay · 原创器乐",
+      "text": "",
+      "audio": "asset:assets/audio/music-keys.mp3",
+      "durationMs": 21996
+    },
+    {
+      "id": "04-host-moon",
+      "kind": "host",
+      "title": "夜色入场",
+      "artist": "每日电台 · 合成示例主持",
+      "text": "这首叫慢月。把思绪搁在旁边，留意最后一个音，怎样在安静里慢慢落下。",
+      "audio": "asset:assets/audio/host-moon.mp3",
+      "durationMs": 9252
+    },
+    {
+      "id": "05-song-moon",
+      "kind": "song",
+      "title": "慢月",
+      "artist": "Radio EveryDay · 原创器乐",
+      "text": "",
+      "audio": "asset:assets/audio/music-moon.mp3",
+      "durationMs": 28224
+    },
+    {
+      "id": "06-host-outro",
+      "kind": "host",
+      "title": "收听愉快",
+      "artist": "每日电台 · 合成示例主持",
+      "text": "今天的节目到这里。谢谢你，把这一小段时间留给每日电台。下次见。",
+      "audio": "asset:assets/audio/host-outro.mp3",
+      "durationMs": 8712
+    }
+  ]
+}

@@ -1,0 +1,52 @@
+name: Flutter mobile beta
+on:
+  workflow_dispatch:
+  push:
+    branches: [feat/flutter-radio-v1]
+    paths: ['mobile/**','mobile-service/**','.github/workflows/mobile-beta.yml']
+permissions:
+  contents: read
+concurrency:
+  group: radio-mobile-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  android:
+    if: github.event_name == 'workflow_dispatch' || github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: '17'}
+      - uses: subosito/flutter-action@v2
+        with: {flutter-version: 3.38.9, channel: stable, cache: true}
+      - uses: actions/setup-node@v4
+        with: {node-version: '22'}
+      - run: npm test
+        working-directory: mobile-service
+      - run: flutter pub get --enforce-lockfile && flutter analyze && flutter test && bash tool/test-service.sh && flutter build apk --release --target-platform android-arm,android-arm64,android-x64
+        working-directory: mobile
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RadioEveryDay-Android-internal-APK
+          path: mobile/build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
+          retention-days: 7
+  ios:
+    if: github.event_name == 'workflow_dispatch' || github.event.repository.private == false
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with: {flutter-version: 3.38.9, channel: stable, cache: true}
+      - run: flutter pub get --enforce-lockfile && flutter build ios --simulator --debug
+        working-directory: mobile
+      - run: ditto -c -k --keepParent build/ios/iphonesimulator/Runner.app RadioEveryDay-simulator.zip
+        working-directory: mobile
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RadioEveryDay-iOS-simulator-only
+          path: mobile/RadioEveryDay-simulator.zip
+          if-no-files-found: error
+          retention-days: 7

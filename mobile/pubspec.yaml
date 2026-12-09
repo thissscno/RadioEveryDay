@@ -1,0 +1,25 @@
+name: radio_every_day
+description: 黑白配色、支持离线示例节目的 AI 电台客户端。
+publish_to: none
+version: 0.1.0+1
+environment:
+  sdk: ">=3.10.0 <4.0.0"
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+  audio_service: ^0.18.18
+  just_audio: ^0.10.5
+  audio_session: ^0.2.2
+  speech_to_text: ^7.4.0
+  flutter_tts: ^4.2.3
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/audio/
+    - assets/program/

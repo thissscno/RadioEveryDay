@@ -1,0 +1,73 @@
+{
+  "id": "demo-chat",
+  "title": "你的点播室",
+  "mode": "chat",
+  "isDemo": true,
+  "notice": "离线示例 · 主持为本地合成语音，音乐为原创器乐。",
+  "sources": [],
+  "segments": [
+    {
+      "id": "00-host-chat",
+      "kind": "host",
+      "title": "有话慢慢说",
+      "artist": "每日电台 · 合成示例主持",
+      "text": "你好，我是你的电台搭档。想换个节奏，可以给我留言。眼下这首，我们先一起听完。",
+      "audio": "asset:assets/audio/host-chat.mp3",
+      "durationMs": 10476
+    },
+    {
+      "id": "01-song-keys",
+      "kind": "song",
+      "title": "窗边微光",
+      "artist": "Radio EveryDay · 原创器乐",
+      "text": "",
+      "audio": "asset:assets/audio/music-keys.mp3",
+      "durationMs": 21996
+    },
+    {
+      "id": "02-host-path",
+      "kind": "host",
+      "title": "继续向前",
+      "artist": "每日电台 · 合成示例主持",
+      "text": "下一首叫沿途。低音跟着脚步慢慢向前，听听旋律怎样从拐角走出来。",
+      "audio": "asset:assets/audio/host-path.mp3",
+      "durationMs": 9540
+    },
+    {
+      "id": "03-song-path",
+      "kind": "song",
+      "title": "沿途",
+      "artist": "Radio EveryDay · 原创器乐",
+      "text": "",
+      "audio": "asset:assets/audio/music-path.mp3",
+      "durationMs": 18684
+    },
+    {
+      "id": "04-host-moon",
+      "kind": "host",
+      "title": "夜色入场",
+      "artist": "每日电台 · 合成示例主持",
+      "text": "这首叫慢月。把思绪搁在旁边，留意最后一个音，怎样在安静里慢慢落下。",
+      "audio": "asset:assets/audio/host-moon.mp3",
+      "durationMs": 9252
+    },
+    {
+      "id": "05-song-moon",
+      "kind": "song",
+      "title": "慢月",
+      "artist": "Radio EveryDay · 原创器乐",
+      "text": "",
+      "audio": "asset:assets/audio/music-moon.mp3",
+      "durationMs": 28224
+    },
+    {
+      "id": "06-host-outro",
+      "kind": "host",
+      "title": "收听愉快",
+      "artist": "每日电台 · 合成示例主持",
+      "text": "今天的节目到这里。谢谢你，把这一小段时间留给每日电台。下次见。",
+      "audio": "asset:assets/audio/host-outro.mp3",
+      "durationMs": 8712
+    }
+  ]
+}
